@@ -1,0 +1,941 @@
+// js/app.js — VEYx99N XP tracker UI (99N-XP, single player). Indonesian copy.
+// XP math lives in js/xp.js; this module only renders state + wires events.
+// All dynamic DOM goes through el()/textContent — never innerHTML.
+import {
+  xpNext, totalXP, addXP, undo, setLogEntry, markLevel, pace, donationXP, validateState, defaultState,
+} from './xp.js';
+import { freshness } from './freshness.js';
+import { createToaster } from './toast.js';
+import { osTheme, readTheme, saveTheme } from './theme.js';
+import { STORAGE_KEY, loadState, saveState, writeSavedAt } from './store.js';
+import { buildSeries, drawPaceChart, destroyPaceChart, fmtDateKey } from './charts.js';
+
+const VIEWS = ['overview', 'log', 'todo', 'sources', 'settings'];
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const numFull = new Intl.NumberFormat('id-ID');
+const num1 = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
+const nf = (n) => numFull.format(Math.round(Number(n) || 0));
+const wibFmt = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
+});
+const longFmt = new Intl.DateTimeFormat('id-ID', {
+  weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+});
+const STATUS_CHIP = {
+  done: ['ok', 'Target tercapai'],
+  ahead: ['ok', 'Di depan'],
+  ontrack: ['ok', 'Sesuai jalur'],
+  behind: ['bad', 'Tertinggal'],
+};
+const dateFmt = (key) => fmtDateKey(key, true);
+
+let state = null;
+let live = null;            // data/player.json payload (null until loaded / on failure)
+let liveFailed = false;
+let lastSavedAt = null;
+let editingDate = null;     // log row in inline edit mode
+let pendingDelete = null;   // log row awaiting a second click to delete
+let deleteTimer = null;
+let routedHash = null;
+let toaster = null;
+let saveWarned = false;
+let freshTimer = null;
+
+// ---------- tiny DOM helpers ----------
+
+const byId = (id) => document.getElementById(id);
+
+function el(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k === 'style') node.style.cssText = v;
+    else if (k === 'dataset') Object.assign(node.dataset, v);
+    else node.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    node.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return node;
+}
+
+function setText(id, text) {
+  const node = byId(id);
+  if (node) node.textContent = text;
+}
+
+function clear(node) {
+  if (!node) return;
+  while (node.firstChild) node.removeChild(node.firstChild);
+}
+
+// Visibility toggle that works even when the element's CSS sets display
+// (Tailwind/utility classes override the [hidden] attribute).
+function show(node, on, display = '') {
+  if (node) node.style.display = on ? display : 'none';
+}
+
+// ---------- date helpers (local calendar date for the user, WIB) ----------
+
+function todayLocal() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function parseKey(key) {
+  if (!DATE_RE.test(String(key || ''))) return null;
+  const [y, m, d] = key.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
+const weekdayDate = (key) => {
+  const dt = parseKey(key);
+  return dt ? longFmt.format(dt) : String(key);
+};
+
+function wibFmtStr(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return `${wibFmt.format(d).replace(/\./g, ':')} WIB`;
+}
+
+function relAgeId(ms) {
+  const m = Math.round(ms / 60000);
+  if (m < 1) return 'baru saja';
+  if (m < 60) return `${m} mnt lalu`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h} jam lalu`;
+  return `${Math.floor(h / 24)} hari lalu`;
+}
+
+// ---------- toasts / persistence ----------
+
+function toast(msg) {
+  const host = byId('toastHost');
+  if (!host) return null;
+  toaster ||= createToaster(host);
+  return toaster.show(msg);
+}
+
+function persist() {
+  const ok = saveState(state);
+  if (ok) {
+    lastSavedAt = new Date().toISOString();
+    writeSavedAt(lastSavedAt);
+  } else if (!saveWarned) {
+    saveWarned = true;
+    toast({ text: 'Gagal menyimpan ke localStorage — data hanya bertahan selama tab terbuka.', tone: 'error' });
+  }
+  return ok;
+}
+
+function commit(next) {
+  state = next;
+  persist();
+  render();
+}
+
+// ---------- live snapshot (data/player.json; the worker API has no CORS) ----------
+
+async function fetchPlayer(bust) {
+  const url = `data/player.json${bust ? `?t=${Date.now()}` : ''}`;
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  if (!json || typeof json !== 'object' || !json.player) throw new Error('Payload tidak valid');
+  return json;
+}
+
+function paintFreshness() {
+  const el = byId('freshness');
+  if (!el) return;
+  const iso = live?.fetchedAt;
+  const f = iso ? freshness(iso) : null;
+  const label = el.querySelector('.fresh-label');
+  const sub = el.querySelector('.fresh-sub');
+  if (!f || f.state === 'unknown') {
+    el.dataset.state = 'stale';
+    if (label) label.textContent = 'Belum ada snapshot';
+    if (sub) sub.textContent = '';
+  } else {
+    el.dataset.state = f.state === 'live' ? 'live' : 'stale';
+    if (label) label.textContent = f.state === 'live' ? 'Snapshot live' : 'Snapshot lama';
+    if (sub) sub.textContent = `${wibFmtStr(iso)} · ${relAgeId(Date.now() - new Date(iso).getTime())}`;
+  }
+  el.title = iso ? `Snapshot terakhir: ${wibFmtStr(iso)}` : 'Snapshot pemain belum tersedia';
+}
+
+async function syncData() {
+  const btn = document.querySelector('.sync-btn');
+  if (btn) { btn.classList.add('syncing'); btn.disabled = true; }
+  const prevAt = live?.fetchedAt || null;
+  try {
+    const next = await fetchPlayer(true);
+    const prevMs = prevAt ? new Date(prevAt).getTime() : NaN;
+    const nextMs = next.fetchedAt ? new Date(next.fetchedAt).getTime() : NaN;
+    const changed = !Number.isFinite(prevMs) || (Number.isFinite(nextMs) && nextMs > prevMs);
+    live = next;
+    liveFailed = false;
+    paintFreshness();
+    render();
+    if (changed) toast({ text: 'Data dimuat ulang · snapshot terbaru', tone: 'good' });
+    else toast({ text: 'Data tidak berubah', tone: 'info' });
+  } catch {
+    toast({
+      text: 'Gagal memuat data terbaru. Coba lagi.',
+      tone: 'error',
+      action: { label: 'Coba lagi', onClick: () => { syncData(); } },
+    });
+  } finally {
+    if (btn) { btn.classList.remove('syncing'); btn.disabled = false; }
+  }
+}
+
+async function retryLive() {
+  try {
+    live = await fetchPlayer(true);
+    liveFailed = false;
+    toast({ text: 'Snapshot pemain dimuat.', tone: 'good' });
+  } catch {
+    liveFailed = true;
+    toast({ text: 'Snapshot masih gagal dimuat.', tone: 'error' });
+  }
+  paintFreshness();
+  render();
+}
+
+function syncToLive() {
+  const lvl = Math.floor(Number(live?.player?.expLevel));
+  if (!Number.isFinite(lvl) || lvl <= state.level) return;
+  if (lvl > state.target) {
+    toast({ text: `Level ${lvl} di atas target ${state.target}; naikkan target di Pengaturan dulu.`, tone: 'error' });
+    return;
+  }
+  const before = state.level;
+  commit(markLevel(state, lvl, true));
+  if (state.level > before) toast({ text: `Naik ke level ${state.level}!`, tone: 'good' });
+  else toast({ text: 'Level sudah sama.', tone: 'info' });
+}
+
+// ---------- stats ----------
+
+function statTile(label, value, sub) {
+  return el('div', { class: 'xp-stat' },
+    el('dt', { class: 'xp-stat-label', text: label }),
+    el('dd', { class: 'xp-stat-value', text: value }),
+    el('dd', { class: 'xp-stat-sub', text: sub }));
+}
+
+function currentPace() {
+  const today = todayLocal();
+  return pace(state, state.target, state.deadline, today, state.log, state.start.since);
+}
+
+// ---------- Overview ----------
+
+function renderHero(info) {
+  const p = live?.player || {};
+  const need = xpNext(state.level);
+  const pct = need > 0 ? Math.max(0, Math.min(100, (state.xp / need) * 100)) : 0;
+  setText('heroLevel', String(state.level));
+  setText('heroTag', `${state.tag} · Town Hall ${p.townHallLevel ?? 18}`);
+  const meta = byId('heroMeta');
+  clear(meta);
+  if (meta) {
+    meta.append(el('span', { class: 'xp-chip', text: `Clan ${p.clan?.name || '99N'}` }));
+    meta.append(el('span', { class: 'xp-chip', text: p.leagueTier?.name || 'Tanpa liga' }));
+    const [tone, label] = STATUS_CHIP[info.status] || STATUS_CHIP.ontrack;
+    meta.append(el('span', { class: `xp-chip ${tone}`, text: label }));
+  }
+  const fill = byId('heroBarFill');
+  if (fill) fill.style.setProperty('--pct', `${pct.toFixed(1)}%`);
+  const bar = byId('heroBar');
+  if (bar) bar.setAttribute('aria-valuenow', String(Math.round(pct)));
+  setText('heroLegendL', state.level >= 500
+    ? 'Level 500 · level maksimum'
+    : `Level ${state.level} → ${state.level + 1} · ${Math.round(pct)}%`);
+  setText('heroLegendR', `Total XP: ${nf(totalXP(state.level) + state.xp)}`);
+}
+
+function renderStats(info) {
+  const grid = byId('statsGrid');
+  clear(grid);
+  if (!grid) return;
+  const delta = info.delta;
+  const deltaText = `${delta >= 0 ? '+' : '-'}${nf(Math.abs(delta))}`;
+  const eta = info.status === 'done' ? 'Tercapai' : info.etaDate ? dateFmt(info.etaDate) : '—';
+  const tiles = [
+    ['Sisa ke Target', nf(info.remaining), `Level ${state.level} → ${state.target} · ${info.daysLeft} hari lagi`],
+    ['Kuota Harian', nf(Math.ceil(info.quota)), `Per hari hingga ${dateFmt(state.deadline)}`],
+    ['Rata-rata / hari', num1.format(info.avgPerDay), `${info.daysElapsed} hari berjalan · streak ${info.streak} hari`],
+    ['Tertinggal / Di depan', deltaText, `Rencana ${nf(info.expectedXP)} · Aktual ${nf(info.actualXP)} XP`],
+    ['Proyeksi di Deadline', `Level ${info.projectedLevelAtDeadline}`, `Target Level ${state.target} pada ${dateFmt(state.deadline)}`],
+    ['ETA Target', eta, info.status === 'done' ? 'Target sudah tercapai' : 'Dengan rata-rata harian saat ini'],
+  ];
+  for (const [label, value, sub] of tiles) grid.append(statTile(label, value, sub));
+}
+
+function renderToday(today, info) {
+  const xp = Math.max(0, Math.floor(Number(state.log?.[today]) || 0));
+  const quota = info.quota;
+  const quotaShown = Math.ceil(quota);
+  let pct;
+  if (quota <= 0) pct = xp > 0 ? 100 : 0;
+  else pct = Math.min(100, (xp / quota) * 100);
+  setText('todayTitle', `Hari Ini · ${dateFmt(today)}`);
+  const fill = byId('todayFill');
+  if (fill) fill.style.setProperty('--pct', `${pct.toFixed(1)}%`);
+  const bar = byId('todayBar');
+  if (bar) bar.setAttribute('aria-valuenow', String(Math.round(pct)));
+  setText('todayLegend', `${nf(xp)} / ${nf(quotaShown)} XP`);
+  setText('todayQuotaNote', quota > 0
+    ? `Kuota ${nf(quotaShown)} XP/hari · streak ${info.streak} hari`
+    : 'Target tercapai');
+  const chip = byId('todayChip');
+  if (chip) {
+    let tone = 'bad';
+    let label = 'Belum cukup';
+    if (quota <= 0) { tone = 'ok'; label = 'Selesai'; }
+    else if (xp >= quota) { tone = 'ok'; label = 'Kuota tercapai'; }
+    else if (xp >= quota * 0.5) { tone = 'warn'; label = 'Setengah jalan'; }
+    chip.className = `xp-chip ${tone}`;
+    chip.textContent = label;
+  }
+}
+
+function renderLive() {
+  const body = byId('liveStats');
+  const chip = byId('liveChip');
+  const fail = byId('liveFail');
+  const action = byId('liveAction');
+  clear(body);
+  if (liveFailed || !live) {
+    show(body, false);
+    show(action, false);
+    show(fail, true);
+    if (chip) { chip.className = 'xp-chip bad'; chip.textContent = 'Gagal dimuat'; }
+    setText('liveFetched', 'Snapshot pemain tidak tersedia.');
+    return;
+  }
+  show(body, true);
+  show(fail, false);
+  const p = live.player || {};
+  const f = freshness(live.fetchedAt);
+  if (chip) {
+    chip.className = `xp-chip ${f.state === 'live' ? 'ok' : f.state === 'stale' ? 'warn' : ''}`.trim();
+    chip.textContent = f.state === 'live' ? 'Live' : f.state === 'stale' ? 'Stale' : 'Tidak diketahui';
+  }
+  setText('liveFetched', `Snapshot diambil ${wibFmtStr(live.fetchedAt)} · level ${p.expLevel ?? '—'}`);
+  const liveLevel = Math.floor(Number(p.expLevel));
+  const localCompare = !Number.isFinite(liveLevel) ? 'Data level tidak tersedia'
+    : liveLevel > state.level ? `Lebih tinggi dari progres lokal (${state.level})`
+      : liveLevel < state.level ? `Lebih rendah dari progres lokal (${state.level})`
+        : `Sama dengan progres lokal (${state.level})`;
+  const tiles = [
+    ['Level Live', p.expLevel != null ? String(p.expLevel) : '—', localCompare],
+    ['Piala', nf(p.trophies), `Terbaik ${nf(p.bestTrophies)}`],
+    ['War Stars', nf(p.warStars), `Serangan menang ${nf(p.attackWins)}`],
+    ['Donasi', nf(p.donations), `Diterima ${nf(p.donationsReceived)}`],
+    ['Builder Hall', p.builderHallLevel != null ? String(p.builderHallLevel) : '—', `Piala BB ${nf(p.builderBaseTrophies)}`],
+    ['Ibu Kota Clan', nf(p.clanCapitalContributions), 'Total kontribusi'],
+    ['Clan', p.clan?.name || '—', p.clan ? `Level ${p.clan.clanLevel} · ${p.clan.tag}` : 'Tidak ada data clan'],
+  ];
+  if (body) for (const [label, value, sub] of tiles) body.append(statTile(label, value, sub));
+  const canSync = Number.isFinite(liveLevel) && liveLevel > state.level;
+  show(action, canSync, 'flex');
+  const btn = byId('liveSyncBtn');
+  if (btn) btn.textContent = canSync ? `Sinkronkan ke level ${liveLevel}` : 'Sinkronkan';
+}
+
+// ---------- Pace chart ----------
+
+function renderPaceTable(host, series) {
+  if (!host) return;
+  clear(host);
+  const rows = [];
+  for (let i = 0; i < series.labels.length; i += 7) rows.push(i);
+  const last = series.labels.length - 1;
+  if (rows[rows.length - 1] !== last) rows.push(last);
+  const table = el('table', {},
+    el('caption', { text: 'Titik sampel mingguan grafik pace: rencana versus aktual (XP kumulatif)' }),
+    el('thead', {}, el('tr', {},
+      el('th', { scope: 'col', text: 'Tanggal' }),
+      el('th', { scope: 'col', text: 'Rencana (XP)' }),
+      el('th', { scope: 'col', text: 'Aktual (XP)' }))));
+  const tbody = el('tbody');
+  for (const i of rows) {
+    const act = series.actual[i];
+    tbody.append(el('tr', {},
+      el('td', { text: dateFmt(series.labels[i]) }),
+      el('td', { text: nf(series.plan[i]) }),
+      el('td', { text: act == null ? '—' : nf(act) })));
+  }
+  table.append(tbody);
+  host.append(table);
+}
+
+function renderChart(today) {
+  const box = byId('paceChartBox');
+  const empty = byId('paceEmpty');
+  const tableHost = byId('paceTable');
+  const series = buildSeries(state, today);
+  if (!series) {
+    destroyPaceChart();
+    show(box, false);
+    show(empty, true);
+    setText('paceNote', 'Periksa tanggal mulai dan deadline di Pengaturan.');
+    clear(tableHost);
+    return;
+  }
+  let actualTotal = 0;
+  for (const v of series.actual) if (v != null) actualTotal = v;
+  setText('paceNote', `Rencana linear ${nf(series.planTotal)} XP · ${dateFmt(state.start.since)} → ${dateFmt(state.deadline)} · aktual ${nf(actualTotal)} XP`);
+  renderPaceTable(tableHost, series);
+  if (typeof globalThis.Chart !== 'function') {
+    destroyPaceChart();
+    show(box, false);
+    show(empty, true);
+    clear(empty);
+    if (empty) {
+      empty.append(
+        el('strong', { text: 'Grafik tidak tersedia' }),
+        el('p', { text: 'Library Chart.js tidak dimuat — angka lengkapnya tetap dirender di tabel untuk pembaca layar.' }));
+    }
+    return;
+  }
+  show(box, true);
+  show(empty, false);
+  drawPaceChart(byId('paceChart'), series);
+}
+
+// ---------- Log XP ----------
+
+const logDates = () => Object.keys(state.log || {}).filter((k) => DATE_RE.test(k)).sort().reverse();
+
+function addToday(amount, dateKey) {
+  const today = todayLocal();
+  const n = Math.floor(Number(amount));
+  if (!Number.isFinite(n) || n <= 0) { toast({ text: 'Masukkan jumlah XP lebih dari 0.', tone: 'error' }); return; }
+  const key = DATE_RE.test(dateKey || '') ? dateKey : today;
+  if (key > today) { toast({ text: 'Tanggal tidak boleh di masa depan.', tone: 'error' }); return; }
+  const before = state.level;
+  commit(addXP(state, n, key));
+  if (state.level > before) toast({ text: `Naik ke level ${state.level}!`, tone: 'good' });
+  else toast({ text: `+${nf(n)} XP dicatat untuk ${dateFmt(key)}.`, tone: 'info' });
+}
+
+function submitLogForm(e) {
+  e.preventDefault();
+  const today = todayLocal();
+  const dateInput = byId('logDate');
+  const xpInput = byId('logXp');
+  const rawDate = dateInput?.value || '';
+  const date = DATE_RE.test(rawDate) && parseKey(rawDate) ? rawDate : today;
+  if (date > today) { toast({ text: 'Tanggal tidak boleh di masa depan.', tone: 'error' }); return; }
+  const amount = Math.floor(Number(xpInput?.value));
+  if (!Number.isFinite(amount) || amount <= 0) { toast({ text: 'Masukkan jumlah XP yang valid.', tone: 'error' }); return; }
+  if (xpInput) xpInput.value = '';
+  addToday(amount, date);
+}
+
+function armDelete(date) {
+  pendingDelete = date;
+  clearTimeout(deleteTimer);
+  deleteTimer = setTimeout(() => {
+    if (pendingDelete === date) { pendingDelete = null; renderLog(); }
+  }, 3500);
+  renderLog();
+}
+
+function removeEntry(date) {
+  pendingDelete = null;
+  clearTimeout(deleteTimer);
+  const before = state.level;
+  commit(setLogEntry(state, date, null));
+  if (state.level < before) toast({ text: `Entri dihapus · turun ke level ${state.level}.`, tone: 'info' });
+  else toast({ text: `Entri ${dateFmt(date)} dihapus.`, tone: 'info' });
+}
+
+function saveEdit(oldDate, newDate, rawXp) {
+  const today = todayLocal();
+  const amount = Math.floor(Number(rawXp));
+  if (!DATE_RE.test(newDate) || !parseKey(newDate)) { toast({ text: 'Tanggal tidak valid.', tone: 'error' }); return; }
+  if (newDate > today) { toast({ text: 'Tanggal tidak boleh di masa depan.', tone: 'error' }); return; }
+  if (!Number.isFinite(amount) || amount <= 0) { toast({ text: 'XP harus angka lebih dari 0.', tone: 'error' }); return; }
+  let next = state;
+  if (newDate === oldDate) next = setLogEntry(next, oldDate, amount);
+  else {
+    next = setLogEntry(next, oldDate, null);
+    next = setLogEntry(next, newDate, amount);
+  }
+  editingDate = null;
+  const before = state.level;
+  commit(next);
+  if (state.level > before) toast({ text: `Naik ke level ${state.level}!`, tone: 'good' });
+  else toast({ text: 'Entri diperbarui.', tone: 'good' });
+}
+
+function editRow(date) {
+  const amount = Math.floor(Number(state.log[date]) || 0);
+  const dateInput = el('input', { class: 'control-base', type: 'date', value: date, max: todayLocal(), 'aria-label': 'Tanggal entri' });
+  const xpInput = el('input', { class: 'control-base', type: 'number', min: '1', step: '1', inputmode: 'numeric', value: String(amount), 'aria-label': 'XP entri' });
+  const save = el('button', { type: 'button', class: 'xp-log-btn', text: 'Simpan' });
+  save.addEventListener('click', () => saveEdit(date, dateInput.value, xpInput.value));
+  const cancel = el('button', { type: 'button', class: 'xp-log-btn', text: 'Batal' });
+  cancel.addEventListener('click', () => { editingDate = null; renderLog(); });
+  return el('tr', { class: 'editing', dataset: { date } },
+    el('td', {}, dateInput),
+    el('td', { class: 'num' }, xpInput),
+    el('td', {}, el('div', { class: 'xp-log-actions' }, save, cancel)));
+}
+
+function renderLog() {
+  const host = byId('logHost');
+  const empty = byId('logEmpty');
+  const dates = logDates();
+  const total = dates.reduce((s, k) => s + (Number(state.log[k]) || 0), 0);
+  setText('logTotalChip', `${nf(total)} XP tercatat`);
+  const undoBtn = byId('undoBtn');
+  if (undoBtn) undoBtn.disabled = !(state.history && state.history.length);
+  clear(host);
+  show(host, dates.length > 0);
+  show(empty, dates.length === 0);
+  if (!dates.length) return;
+
+  const tbody = el('tbody');
+  for (const date of dates) {
+    if (editingDate === date) { tbody.append(editRow(date)); continue; }
+    const amount = Math.floor(Number(state.log[date]) || 0);
+    const del = el('button', { type: 'button', class: 'xp-log-btn', text: pendingDelete === date ? 'Yakin hapus?' : 'Hapus' });
+    del.addEventListener('click', () => {
+      if (pendingDelete === date) removeEntry(date);
+      else armDelete(date);
+    });
+    const edit = el('button', { type: 'button', class: 'xp-log-btn', text: 'Ubah' });
+    edit.addEventListener('click', () => { editingDate = date; pendingDelete = null; renderLog(); });
+    tbody.append(el('tr', { dataset: { date } },
+      el('td', { text: weekdayDate(date) }),
+      el('td', { class: 'num xp-log-xp', text: `+${nf(amount)}` }),
+      el('td', {}, el('div', { class: 'xp-log-actions' }, edit, del))));
+  }
+  host.append(el('table', { class: 'xp-log' },
+    el('caption', { class: 'sr-only', text: 'Log XP harian' }),
+    el('thead', {}, el('tr', {},
+      el('th', { scope: 'col', text: 'Tanggal' }),
+      el('th', { scope: 'col', class: 'num', text: 'XP' }),
+      el('th', { scope: 'col', class: 'num', text: 'Aksi' }))),
+    tbody));
+}
+
+function doUndo() {
+  if (!state.history || !state.history.length) return;
+  editingDate = null;
+  pendingDelete = null;
+  clearTimeout(deleteTimer);
+  commit(undo(state));
+  toast({ text: 'Aksi terakhir diurungkan.', tone: 'info' });
+}
+
+// ---------- Target Level ----------
+
+function toggleLevel(level, checked) {
+  let next;
+  if (checked) {
+    next = markLevel(state, level, true);
+  } else {
+    // markLevel removes one milestone only; unchecking a level means "not
+    // there yet", so every milestone at or above it is dropped too.
+    next = state;
+    for (const m of (state.milestones || []).filter((x) => x >= level)) next = markLevel(next, m, false);
+  }
+  const before = state.level;
+  commit(next);
+  if (checked) {
+    toast({ text: state.level >= level ? `Naik ke level ${state.level}!` : `Level ${level} ditandai.`, tone: 'good' });
+  } else if (state.level >= level) {
+    toast({ text: `Level ${level} tetap tercapai dari log XP.`, tone: 'info' });
+  } else {
+    toast({ text: `Level ${level} dibatalkan${state.level < before ? ` · kembali ke level ${state.level}` : ''}.`, tone: 'info' });
+  }
+}
+
+function renderTodo() {
+  const list = byId('todoList');
+  clear(list);
+  const startL = Math.floor(Number(state.start?.level) || 1);
+  const target = Math.floor(Number(state.target) || 500);
+  const total = Math.max(0, target - startL);
+  const doneCount = Math.max(0, Math.min(target, state.level) - startL);
+  setText('todoCount', `${doneCount} / ${total} level selesai`);
+  const pct = total > 0 ? (doneCount / total) * 100 : 0;
+  const fill = byId('todoBarFill');
+  if (fill) fill.style.setProperty('--pct', `${pct.toFixed(1)}%`);
+  const bar = byId('todoBar');
+  if (bar) bar.setAttribute('aria-valuenow', String(Math.round(pct)));
+  show(byId('todoWrap'), total > 0);
+  show(byId('todoEmpty'), total <= 0);
+  if (total <= 0 || !list) return;
+
+  const frag = document.createDocumentFragment();
+  for (let L = startL + 1; L <= target; L++) {
+    const checked = state.level >= L;
+    const cb = el('input', { type: 'checkbox', 'aria-label': `Tandai selesai: naik ke level ${L}` });
+    cb.checked = checked;
+    cb.addEventListener('change', () => toggleLevel(L, cb.checked));
+    const cls = ['xp-todo-item', checked ? 'done' : '', L === state.level + 1 ? 'now' : ''].filter(Boolean).join(' ');
+    frag.append(el('li', { class: cls },
+      el('label', { class: 'xp-todo-label' }, cb, el('span', { class: 'xp-todo-text', text: `Naik ke Level ${L}` })),
+      el('span', { class: 'xp-todo-meta', text: `butuh ${nf(xpNext(L - 1))} XP` })));
+  }
+  list.append(frag);
+}
+
+// ---------- Sumber XP ----------
+
+function calcValues() {
+  const int = (id) => {
+    const n = Math.floor(Number(byId(id)?.value));
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  return { troops: int('calcTroops'), spells: int('calcSpells'), sieges: int('calcSieges') };
+}
+
+function renderCalc(info) {
+  const v = calcValues();
+  const total = donationXP(v);
+  const quota = info.quota;
+  setText('calcTotal', `${nf(total)} XP`);
+  const host = byId('calcBreakdown');
+  clear(host);
+  if (host) {
+    const lines = [
+      `Troop: ${nf(v.troops)} housing × 1 XP = ${nf(v.troops)} XP`,
+      `Spell: ${nf(v.spells)} housing × 5 XP = ${nf(v.spells * 5)} XP`,
+      `Siege: ${nf(v.sieges)} mesin × 30 XP = ${nf(v.sieges * 30)} XP`,
+    ];
+    for (const line of lines) host.append(el('p', { class: 'xp-form-hint', text: line }));
+  }
+  const chip = byId('calcChip');
+  if (chip) {
+    if (quota <= 0) {
+      chip.className = 'xp-chip ok';
+      chip.textContent = 'Target tercapai';
+    } else {
+      const pct = Math.round((total / quota) * 100);
+      chip.className = `xp-chip ${pct >= 100 ? 'ok' : pct >= 50 ? 'warn' : 'bad'}`;
+      chip.textContent = `Menutup ${pct}% kuota harian`;
+    }
+  }
+  if (quota <= 0) setText('calcDiff', `${nf(total)} XP dikumpulkan hari ini`);
+  else if (total >= quota) setText('calcDiff', `surplus ${nf(Math.round(total - quota))} XP`);
+  else setText('calcDiff', `kurang ${nf(Math.round(quota - total))} XP`);
+  const btn = byId('calcLogBtn');
+  if (btn) btn.disabled = total <= 0;
+}
+
+function logDonation() {
+  const total = donationXP(calcValues());
+  if (total <= 0) { toast({ text: 'Isi jumlah troop, spell, atau siege terlebih dahulu.', tone: 'error' }); return; }
+  addToday(total);
+}
+
+// ---------- Pengaturan ----------
+
+function renderSettings(today, force = false) {
+  const form = byId('settingsForm');
+  if (form && (force || !form.contains(document.activeElement))) {
+    const target = byId('setTarget');
+    if (target) {
+      target.value = String(state.target);
+      target.min = String(Math.min(500, state.level + 1));
+    }
+    const deadline = byId('setDeadline');
+    if (deadline) {
+      deadline.value = state.deadline;
+      deadline.min = today;
+    }
+    const start = byId('setStart');
+    if (start) {
+      start.value = state.start.since;
+      start.max = state.deadline;
+    }
+    const startLevel = byId('setStartLevel');
+    if (startLevel) startLevel.value = String(state.start.level);
+  }
+  setText('storageKeyText', STORAGE_KEY);
+  setText('savedAtText', lastSavedAt ? wibFmtStr(lastSavedAt) : '—');
+}
+
+function applySettings(e) {
+  e.preventDefault();
+  const today = todayLocal();
+  const target = Math.floor(Number(byId('setTarget')?.value));
+  const deadline = byId('setDeadline')?.value || '';
+  const since = byId('setStart')?.value || '';
+  const startLevel = Math.floor(Number(byId('setStartLevel')?.value));
+  if (!Number.isFinite(target) || target <= state.level || target > 500) {
+    toast({ text: `Target harus di antara level ${Math.min(500, state.level + 1)} dan 500.`, tone: 'error' });
+    return;
+  }
+  if (!DATE_RE.test(deadline) || !parseKey(deadline) || deadline < today) {
+    toast({ text: 'Deadline harus tanggal hari ini atau setelahnya.', tone: 'error' });
+    return;
+  }
+  if (!DATE_RE.test(since) || !parseKey(since)) {
+    toast({ text: 'Tanggal mulai tidak valid.', tone: 'error' });
+    return;
+  }
+  if (since > deadline) {
+    toast({ text: 'Tanggal mulai harus sebelum deadline.', tone: 'error' });
+    return;
+  }
+  if (!Number.isFinite(startLevel) || startLevel < 1 || startLevel > 500) {
+    toast({ text: 'Level awal harus antara 1 dan 500.', tone: 'error' });
+    return;
+  }
+  if (startLevel >= target) {
+    toast({ text: 'Level awal harus di bawah target.', tone: 'error' });
+    return;
+  }
+  // level seeds validateState's clamp/startLevel cap; it re-derives level/xp from the log.
+  const candidate = {
+    ...state,
+    level: Math.max(state.level, startLevel),
+    xp: 0,
+    target,
+    deadline,
+    start: { level: startLevel, since },
+  };
+  const next = validateState(candidate, today);
+  if (!next) { toast({ text: 'Pengaturan tidak valid.', tone: 'error' }); return; }
+  editingDate = null;
+  pendingDelete = null;
+  commit(next);
+  renderSettings(today, true);
+  toast({ text: 'Pengaturan diterapkan.', tone: 'good' });
+}
+
+function resetAll() {
+  const today = todayLocal();
+  if (!window.confirm('Reset semua data XP? Log, milestone, dan pengaturan akan dihapus.')) return;
+  let next = defaultState(today);
+  const liveLevel = Math.floor(Number(live?.player?.expLevel));
+  if (Number.isFinite(liveLevel) && liveLevel > next.level && liveLevel <= next.target) {
+    next = markLevel(next, liveLevel, true);
+  }
+  editingDate = null;
+  pendingDelete = null;
+  clearTimeout(deleteTimer);
+  commit(next);
+  renderSettings(today, true);
+  toast({ text: 'Semua data direset.', tone: 'good' });
+}
+
+// ---------- backup ----------
+
+function exportBackup() {
+  const today = todayLocal();
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = el('a', { href: url, download: `vey99n-xp-backup-${today}.json` });
+  a.style.display = 'none';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast({ text: 'Backup JSON diekspor.', tone: 'good' });
+}
+
+async function handleImportFile(file) {
+  if (!file) return;
+  let parsed = null;
+  try { parsed = JSON.parse(await file.text()); } catch { parsed = null; }
+  const fileInput = byId('importFile');
+  if (fileInput) fileInput.value = '';
+  const imported = parsed ? validateState(parsed, todayLocal()) : null;
+  if (!imported) { toast({ text: 'File backup tidak valid.', tone: 'error' }); return; }
+  toast({
+    text: `Impor backup level ${imported.level}? Data saat ini akan diganti.`,
+    tone: 'info',
+    action: {
+      label: 'Timpa data',
+      onClick: () => {
+        editingDate = null;
+        pendingDelete = null;
+        commit(imported);
+        toast({ text: 'Backup diimpor.', tone: 'good' });
+      },
+    },
+  });
+}
+
+// ---------- routing / shell ----------
+
+function markActiveTab(tab) {
+  document.querySelectorAll('.tab-btn').forEach((b) => {
+    const on = b === tab;
+    b.classList.toggle('active', on);
+    if (on) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  const title = byId('viewTitle');
+  if (title && tab) title.textContent = tab.textContent.trim();
+  const nav = tab?.closest?.('.nav');
+  if (nav && nav.scrollWidth > nav.clientWidth) {
+    const n = nav.getBoundingClientRect();
+    const r = tab.getBoundingClientRect();
+    const pad = parseFloat(getComputedStyle(nav).scrollPaddingInlineStart) || 0;
+    if (r.left < n.left + pad || r.right > n.right - 32) nav.scrollLeft += r.left - n.left - pad;
+  }
+}
+
+function setHash(h) {
+  routedHash = `#${h}`;
+  window.location.hash = h;
+}
+
+function switchView(viewId, updateHash = true) {
+  const view = VIEWS.includes(viewId) ? viewId : 'overview';
+  document.querySelectorAll('[id^="section-"]').forEach((s) => s.classList.add('hidden-section'));
+  const target = byId(`section-${view}`);
+  if (target) target.classList.remove('hidden-section');
+  markActiveTab(byId(`tab-${view}`));
+  if (updateHash) setHash(view);
+}
+
+function applyRoute() {
+  const raw = (window.location.hash || '').replace(/^#\/?/, '').toLowerCase();
+  const valid = VIEWS.includes(raw);
+  if (!valid) {
+    history.replaceState(null, '', '#overview');
+    routedHash = '#overview';
+  } else {
+    routedHash = window.location.hash;
+  }
+  switchView(valid ? raw : 'overview', false);
+}
+
+// ---------- render ----------
+
+function render() {
+  const today = todayLocal();
+  const info = pace(state, state.target, state.deadline, today, state.log, state.start.since);
+  renderHero(info);
+  renderStats(info);
+  renderToday(today, info);
+  renderLive();
+  renderChart(today);
+  renderLog();
+  renderTodo();
+  renderCalc(info);
+  renderSettings(today);
+  const logDate = byId('logDate');
+  if (logDate && !logDate.value) { logDate.value = today; }
+  if (logDate) logDate.max = today;
+}
+
+// ---------- events ----------
+
+function bindStaticEvents() {
+  for (const view of VIEWS) {
+    byId(`tab-${view}`)?.addEventListener('click', () => switchView(view));
+  }
+  window.addEventListener('hashchange', () => {
+    if (window.location.hash !== routedHash) applyRoute();
+  });
+
+  byId('themeToggle')?.addEventListener('click', () => {
+    const html = document.documentElement;
+    const next = html.dataset.theme === 'day' ? 'night' : 'day';
+    html.dataset.theme = next;
+    saveTheme(next);
+    renderChart(todayLocal());
+  });
+  window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
+    const next = osTheme(readTheme(), e.matches);
+    if (!next || document.documentElement.dataset.theme === next) return;
+    document.documentElement.dataset.theme = next;
+    renderChart(todayLocal());
+  });
+
+  byId('todayQuick')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    if (btn.dataset.add) addToday(Number(btn.dataset.add));
+    else if (btn.dataset.level) {
+      if (state.level >= 500) { toast({ text: 'Level 500 adalah level maksimum.', tone: 'info' }); return; }
+      addToday(Math.max(1, xpNext(state.level) - state.xp));
+    }
+  });
+  byId('todayForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = byId('todayXp');
+    const n = Math.floor(Number(input?.value));
+    if (!Number.isFinite(n) || n <= 0) { toast({ text: 'Masukkan jumlah XP yang valid.', tone: 'error' }); return; }
+    if (input) input.value = '';
+    addToday(n);
+  });
+
+  byId('liveSyncBtn')?.addEventListener('click', syncToLive);
+  byId('liveRetry')?.addEventListener('click', retryLive);
+
+  byId('logForm')?.addEventListener('submit', submitLogForm);
+  byId('undoBtn')?.addEventListener('click', doUndo);
+
+  document.querySelectorAll('[data-action="export"]').forEach((b) => b.addEventListener('click', exportBackup));
+  document.querySelectorAll('[data-action="import"]').forEach((b) => b.addEventListener('click', () => byId('importFile')?.click()));
+  byId('importFile')?.addEventListener('change', (e) => handleImportFile(e.target.files?.[0]));
+
+  const calcForm = byId('calcForm');
+  calcForm?.addEventListener('input', () => renderCalc(currentPace()));
+  calcForm?.addEventListener('submit', (e) => e.preventDefault());
+  calcForm?.addEventListener('reset', () => setTimeout(() => renderCalc(currentPace()), 0));
+  byId('calcLogBtn')?.addEventListener('click', logDonation);
+
+  byId('settingsForm')?.addEventListener('submit', applySettings);
+  byId('resetBtn')?.addEventListener('click', resetAll);
+}
+
+// ---------- boot ----------
+
+async function init() {
+  const today = todayLocal();
+  const loaded = loadState(today);
+  state = loaded.state;
+  lastSavedAt = loaded.savedAt;
+  bindStaticEvents();
+  const logDate = byId('logDate');
+  if (logDate) { logDate.value = today; logDate.max = today; }
+
+  try {
+    live = await fetchPlayer(false);
+    liveFailed = false;
+  } catch {
+    live = null;
+    liveFailed = true;
+  }
+
+  // Fresh state: lift the default level (308) to the live expLevel (309).
+  if (loaded.fresh) {
+    const liveLevel = Math.floor(Number(live?.player?.expLevel));
+    if (Number.isFinite(liveLevel) && liveLevel > state.level && liveLevel <= state.target) {
+      state = markLevel(state, liveLevel, true);
+    }
+    persist();
+  }
+
+  applyRoute();
+  render();
+  paintFreshness();
+  freshTimer ||= setInterval(paintFreshness, 60000);
+}
+
+window.syncData = syncData;
+init().catch((err) => {
+  console.error('init failed', err);
+  toast({ text: 'Halaman gagal diinisialisasi. Muat ulang.', tone: 'error' });
+});

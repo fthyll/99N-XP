@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>99N XP — VEYx99N</title>
+    <meta name="description" content="Single-player Clash of Clans XP tracker for VEYx99N (#9090VYJLJ).">
+    <link rel="icon" type="image/webp" href="assets/Town_Hall18.webp">
+
+    <!-- Theme before first paint: explicit choice wins over system default.
+         localStorage key: 'coc-theme', values 'day' | 'night'. -->
+    <script>
+    (function () {
+        var s = localStorage.getItem('coc-theme');
+        document.documentElement.dataset.theme =
+            (s === 'day' || s === 'night') ? s
+            : (matchMedia('(prefers-color-scheme: light)').matches ? 'day' : 'night');
+    })();
+    </script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+    tailwind.config = {
+        theme: { extend: {
+            colors: {
+                white: 'rgb(var(--t-white) / <alpha-value>)',
+                gold: {
+                    DEFAULT: 'rgb(var(--gold) / <alpha-value>)',
+                    bright: 'rgb(var(--gold-bright) / <alpha-value>)',
+                    deep: 'rgb(var(--gold-deep) / <alpha-value>)',
+                },
+                gray: {
+                    300: 'rgb(var(--g300) / <alpha-value>)',
+                    400: 'rgb(var(--g400) / <alpha-value>)',
+                    500: 'rgb(var(--g500) / <alpha-value>)',
+                    600: 'rgb(var(--g600) / <alpha-value>)',
+                    700: 'rgb(var(--g700) / <alpha-value>)',
+                    800: 'rgb(var(--g800) / <alpha-value>)',
+                    900: 'rgb(var(--g900) / <alpha-value>)',
+                },
+                inset: 'rgb(var(--s-inset))',
+                card: 'rgb(var(--s-card))',
+                raise: 'rgb(var(--s-hover))',
+            },
+            fontFamily: {
+                sans: ['Clash', 'system-ui', 'sans-serif'],
+                body: ['Clash', 'system-ui', 'sans-serif'],
+                display: ['Clash', 'system-ui', 'sans-serif'],
+            },
+        } }
+    };
+    </script>
+
+    <!-- Chart.js UMD (window.Chart) for the pace chart; local asset, before the module. -->
+    <script src="assets/vendor/chart.umd.min.js"></script>
+
+    <!-- Custom styles LAST -->
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app-shell">
+  <div class="main-col">
+    <header class="topbar">
+      <div class="topbar-row">
+        <div class="brand">
+          <span class="brand-mark"><img id="clanBadge" class="brand-badge" alt="Lambang clan 99N" src="assets/clan/badge.webp"></span>
+          <div class="brand-text">
+            <h1 id="pageTitle" class="brand-title">VEYx99N</h1>
+            <p class="brand-sub">XP Tracker · 99N</p>
+          </div>
+        </div>
+        <div class="topbar-title sr-only">
+          <p class="crumb"><span id="crumbClan">99N</span><span aria-hidden="true"> / </span><span class="crumb-page">XP</span></p>
+          <p id="viewTitle" class="view-title">Ikhtisar</p>
+        </div>
+        <div class="topbar-actions">
+          <div id="freshness" class="freshness" role="status" aria-live="polite" title="Snapshot terakhir">
+            <span class="fresh-dot"></span>
+            <span class="fresh-text">
+              <span class="fresh-label">Memuat…</span>
+              <span class="fresh-sub"></span>
+            </span>
+          </div>
+          <button type="button" onclick="window.syncData()" class="sync-btn topbar-sync" title="Muat ulang data" aria-label="Muat ulang data">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+          </button>
+          <button id="themeToggle" class="theme-toggle" aria-label="Ganti tema siang/malam" title="Ganti tema siang / malam">
+            <svg class="icon-moon w-4 h-4" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+            <svg class="icon-sun w-4 h-4" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path stroke-linecap="round" d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+            <span class="theme-toggle-label">Tema</span>
+          </button>
+        </div>
+      </div>
+      <nav class="nav" aria-label="Bagian tracker">
+        <button id="tab-overview" class="tab-btn active" aria-controls="section-overview" aria-current="page">Ikhtisar</button>
+        <button id="tab-log" class="tab-btn" aria-controls="section-log">Log XP</button>
+        <button id="tab-todo" class="tab-btn" aria-controls="section-todo">Target Level</button>
+        <button id="tab-sources" class="tab-btn" aria-controls="section-sources">Sumber XP</button>
+        <button id="tab-settings" class="tab-btn" aria-controls="section-settings">Pengaturan</button>
+      </nav>
+    </header>
+
+    <main class="content">
+      <div class="w-full">
+
+        <!-- ============ Ikhtisar ============ -->
+        <section id="section-overview" class="stack">
+          <div class="panel p-3 md:p-6">
+            <div class="xp-hero">
+              <div class="xp-hero-badge">
+                <img src="assets/xp/xp-badge.webp" alt="" width="168" height="168">
+                <span id="heroLevel" class="xp-hero-level">—</span>
+              </div>
+              <div class="xp-hero-info">
+                <h2 class="xp-hero-name">VEYx99N</h2>
+                <p id="heroTag" class="xp-hero-tag">#9090VYJLJ · Town Hall 18</p>
+                <div id="heroMeta" class="xp-hero-meta"></div>
+              </div>
+              <div class="xp-hero-bar-row">
+                <div id="heroBar" class="xp-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="XP menuju level berikutnya">
+                  <span id="heroBarFill" class="xp-bar-fill" style="--pct:0%"></span>
+                </div>
+                <div class="xp-bar-legend"><span id="heroLegendL">Level —</span><span id="heroLegendR">Total XP: —</span></div>
+              </div>
+            </div>
+          </div>
+
+          <dl id="statsGrid" class="xp-stats" aria-label="Statistik menuju target"></dl>
+
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head">
+              <h2 id="todayTitle">Hari Ini</h2>
+              <span id="todayChip" class="xp-chip">—</span>
+            </div>
+            <div class="grid gap-3">
+              <div id="todayBar" class="xp-bar green" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="XP hari ini dibanding kuota harian">
+                <span id="todayFill" class="xp-bar-fill" style="--pct:0%"></span>
+              </div>
+              <div class="xp-bar-legend"><span id="todayLegend">0 / 0 XP</span><span id="todayQuotaNote"></span></div>
+              <div id="todayQuick" class="xp-chips">
+                <button type="button" class="btn-reset" data-add="1000">+1.000</button>
+                <button type="button" class="btn-reset" data-add="10000">+10.000</button>
+                <button type="button" class="btn-reset" data-add="30000">+30.000</button>
+                <button type="button" class="btn-reset" data-level="1">+1 Level</button>
+              </div>
+              <form id="todayForm" class="xp-form" novalidate>
+                <div class="xp-form-row">
+                  <label>XP custom
+                    <input class="control-base" id="todayXp" type="number" min="1" step="1" inputmode="numeric" placeholder="contoh: 2500">
+                  </label>
+                  <div class="xp-form-actions">
+                    <button type="submit" class="xp-btn-primary">Tambah</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head">
+              <h2>Snapshot Live</h2>
+              <span id="liveChip" class="xp-chip">Memuat…</span>
+            </div>
+            <div class="grid gap-3">
+              <p id="liveFetched" class="xp-form-hint">Memuat snapshot pemain…</p>
+              <dl id="liveStats" class="xp-stats" aria-label="Statistik pemain dari API"></dl>
+              <div id="liveAction" class="xp-form-actions" style="display:none">
+                <button type="button" id="liveSyncBtn" class="xp-btn-primary">Sinkronkan</button>
+              </div>
+              <div id="liveFail" class="empty-state" style="display:none">
+                <strong>Snapshot pemain gagal dimuat</strong>
+                <p>Periksa koneksi lalu coba lagi — data live dibaca dari <code>data/player.json</code>.</p>
+                <button type="button" id="liveRetry" class="btn-reset">Coba lagi</button>
+              </div>
+              <p class="xp-form-hint">Progres XP di tracker ini diisi manual: API Clash of Clans hanya memberi level, bukan XP per level. Snapshot dipakai untuk level live dan statistik pemain.</p>
+            </div>
+          </div>
+
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head">
+              <h2>Grafik Pace</h2>
+              <span id="paceNote" class="xp-form-hint"></span>
+            </div>
+            <div id="paceChartBox" class="bg-inset" style="position:relative;height:280px;padding:8px">
+              <canvas id="paceChart" role="img" aria-label="Grafik garis kumulatif XP: rencana linear versus aktual, dari tanggal mulai hingga deadline"></canvas>
+            </div>
+            <div id="paceEmpty" class="empty-state" style="display:none">
+              <strong>Grafik belum bisa digambar</strong>
+              <p>Periksa tanggal mulai dan deadline di tab Pengaturan.</p>
+            </div>
+            <div id="paceTable" class="sr-only"></div>
+          </div>
+        </section>
+
+        <!-- ============ Log XP ============ -->
+        <section id="section-log" class="stack hidden-section">
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head"><h2>Tambah Entri XP</h2></div>
+            <form id="logForm" class="xp-form" novalidate>
+              <div class="xp-form-row">
+                <label>Tanggal
+                  <input class="control-base" id="logDate" type="date" required>
+                </label>
+                <label>Jumlah XP
+                  <input class="control-base" id="logXp" type="number" min="1" step="1" inputmode="numeric" placeholder="contoh: 12000" required>
+                </label>
+                <div class="xp-form-actions">
+                  <button type="submit" class="xp-btn-primary">Simpan</button>
+                </div>
+              </div>
+              <p class="xp-form-hint">Menambah XP pada tanggal yang sudah punya entri akan menjumlahkannya. Satu entri per tanggal — ubah atau hapus lewat tabel riwayat di bawah.</p>
+            </form>
+          </div>
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head">
+              <h2>Riwayat XP</h2>
+              <span id="logTotalChip" class="xp-chip">0 XP tercatat</span>
+              <button type="button" id="undoBtn" class="btn-reset" disabled>Urungkan</button>
+            </div>
+            <div id="logHost" class="xp-log-wrap"></div>
+            <div id="logEmpty" class="empty-state" style="display:none">
+              <strong>Belum ada entri XP</strong>
+              <p>Tambahkan XP lewat formulir di atas, atau pakai tombol cepat di tab Ikhtisar.</p>
+            </div>
+            <div class="xp-form-actions mt-3">
+              <button type="button" class="btn-reset" data-action="export">Ekspor JSON</button>
+              <button type="button" class="btn-reset" data-action="import">Impor JSON</button>
+            </div>
+            <p class="xp-form-hint mt-2">Ekspor menyimpan cadangan <code>vey99n-xp-backup-YYYY-MM-DD.json</code>; impor mengganti seluruh data setelah konfirmasi.</p>
+          </div>
+        </section>
+
+        <!-- ============ Target Level ============ -->
+        <section id="section-todo" class="stack hidden-section">
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head">
+              <h2>Target Level</h2>
+              <span id="todoCount" class="xp-chip">0 / 0 level selesai</span>
+            </div>
+            <div id="todoBar" class="xp-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Progres level menuju target">
+              <span id="todoBarFill" class="xp-bar-fill" style="--pct:0%"></span>
+            </div>
+            <div id="todoWrap" class="mt-3" style="max-height:62vh;overflow-y:auto;padding-right:4px">
+              <ul id="todoList" class="xp-todo"></ul>
+            </div>
+            <div id="todoEmpty" class="empty-state" style="display:none">
+              <strong>Tidak ada level untuk dikejar</strong>
+              <p>Naikkan target level di tab Pengaturan untuk menampilkan daftar level.</p>
+            </div>
+            <p class="xp-form-hint mt-3">Centang level yang sudah tercapai. Level yang didapat dari log XP tidak bisa dibatalkan dengan menghapus centang; kurangi log XP-nya atau pakai Urungkan di tab Log XP.</p>
+          </div>
+        </section>
+
+        <!-- ============ Sumber XP ============ -->
+        <section id="section-sources" class="stack hidden-section">
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head">
+              <h2>Kalkulator Donasi</h2>
+              <span id="calcChip" class="xp-chip">—</span>
+            </div>
+            <form id="calcForm" class="xp-form" novalidate>
+              <div class="xp-form-row">
+                <label>Troop (housing space)
+                  <input class="control-base" id="calcTroops" type="number" min="0" step="1" inputmode="numeric" value="0">
+                </label>
+                <label>Spell (housing space)
+                  <input class="control-base" id="calcSpells" type="number" min="0" step="1" inputmode="numeric" value="0">
+                </label>
+                <label>Siege machine (unit)
+                  <input class="control-base" id="calcSieges" type="number" min="0" step="1" inputmode="numeric" value="0">
+                </label>
+                <div class="xp-form-actions">
+                  <button type="reset" class="btn-reset">Reset</button>
+                  <button type="button" id="calcLogBtn" class="xp-btn-primary" disabled>Catat sebagai XP hari ini</button>
+                </div>
+              </div>
+            </form>
+            <div class="bg-inset mt-3 grid gap-1" style="padding:12px">
+              <p class="xp-stat-label">Total donasi</p>
+              <p id="calcTotal" class="xp-stat-value">0 XP</p>
+              <div id="calcBreakdown" class="grid gap-1"></div>
+              <p id="calcDiff" class="xp-form-hint"></p>
+            </div>
+            <p class="xp-form-hint mt-2">1 XP per housing space troop · 5 XP per housing space spell · 30 XP per siege machine.</p>
+          </div>
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head"><h2>Sumber XP Lainnya</h2></div>
+            <ul class="t-soft grid gap-2 text-[13px]" style="list-style:disc;padding-left:1.25rem">
+              <li>Donasi troop: <strong>1 XP</strong> per housing space; spell: <strong>5 XP</strong> per housing space; siege machine: <strong>30 XP</strong> per unit.</li>
+              <li>Upgrade bangunan, menyelesaikan achievement, menghancurkan Town Hall, membersihkan obstacle, dan task event memberi XP.</li>
+              <li>Donasi ke war base dihitung pada akhir preparation day.</li>
+              <li>Sejak update Clash Anytime (27 Maret 2025), XP per jam training tidak lagi relevan.</li>
+              <li>XP per level mengikuti tabel pengalaman resmi — lihat <a href="https://clashofclans.fandom.com/wiki/Experience" target="_blank" rel="noopener noreferrer">Fandom — Experience</a>.</li>
+            </ul>
+            <p class="xp-form-hint mt-3">Data pemain live berasal dari <a href="https://ninety9n-live.m-fatihyumna20.workers.dev/api/player/%239090VYJLJ" target="_blank" rel="noopener noreferrer">worker API 99N</a> (tanpa CORS untuk browser, jadi halaman membaca salinan <code>data/player.json</code> yang diperbarui GitHub Actions tiap 3 jam).</p>
+          </div>
+        </section>
+
+        <!-- ============ Pengaturan ============ -->
+        <section id="section-settings" class="stack hidden-section">
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head"><h2>Target &amp; Jadwal</h2></div>
+            <form id="settingsForm" class="xp-form" novalidate>
+              <div class="xp-form-row">
+                <label>Target level
+                  <input class="control-base" id="setTarget" type="number" min="1" max="500" step="1" inputmode="numeric" required>
+                </label>
+                <label>Deadline
+                  <input class="control-base" id="setDeadline" type="date" required>
+                </label>
+              </div>
+              <div class="xp-form-row">
+                <label>Tanggal mulai
+                  <input class="control-base" id="setStart" type="date" required>
+                </label>
+                <label>Level awal
+                  <input class="control-base" id="setStartLevel" type="number" min="1" max="500" step="1" inputmode="numeric" required>
+                </label>
+              </div>
+              <p class="xp-form-hint">Target harus di atas level sekarang dan maksimal 500; deadline tidak boleh sebelum hari ini. Mengubah <strong>level awal</strong> mengatur ulang baseline replay: semua XP di log dihitung naik dari level itu, dan milestone di bawahnya dibuang.</p>
+              <div class="xp-form-actions">
+                <button type="submit" class="xp-btn-primary">Terapkan</button>
+                <button type="button" id="resetBtn" class="btn-reset">Reset semua data</button>
+              </div>
+            </form>
+          </div>
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head"><h2>Backup &amp; Penyimpanan</h2></div>
+            <div class="xp-form-actions">
+              <button type="button" class="btn-reset" data-action="export">Ekspor JSON</button>
+              <button type="button" class="btn-reset" data-action="import">Impor JSON</button>
+            </div>
+            <p class="xp-form-hint mt-3">Data hanya tersimpan di browser ini (localStorage). Ekspor cadangan JSON sebelum mengganti perangkat atau membersihkan data situs.</p>
+            <p class="xp-form-hint mt-2">Kunci penyimpanan: <code id="storageKeyText">vey99n-xp-v1</code> · Terakhir disimpan: <span id="savedAtText">—</span></p>
+          </div>
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head"><h2>Tema &amp; Sumber Data</h2></div>
+            <p class="xp-form-hint">Tema siang/malam diatur lewat tombol di kanan atas; pilihan disimpan di localStorage <code>coc-theme</code>. Selama belum memilih, tema mengikuti preferensi sistem.</p>
+            <p class="xp-form-hint mt-2">Sumber data: <a href="https://ninety9n-live.m-fatihyumna20.workers.dev/api/player/%239090VYJLJ" target="_blank" rel="noopener noreferrer">worker API 99N</a> (snapshot <code>data/player.json</code>, cron 3 jam) dan <a href="https://clashofclans.fandom.com/wiki/Experience" target="_blank" rel="noopener noreferrer">Fandom — Experience</a> (tabel XP).</p>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+</div>
+
+<input id="importFile" type="file" accept="application/json,.json" style="display:none">
+<div id="toastHost" class="toast-host" role="status" aria-live="polite" aria-label="Notifikasi"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
