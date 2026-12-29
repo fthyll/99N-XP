@@ -1,22 +1,22 @@
 {
-  "fetchedAt": "2026-12-29T07:02:07Z",
+  "fetchedAt": "2026-12-29T17:14:50Z",
   "source": "https://ninety9n-live.m-fatihyumna20.workers.dev/api/player/%239090VYJLJ",
   "player": {
     "tag": "#9090VYJLJ",
     "name": "VEYx99N",
     "townHallLevel": 18,
-    "expLevel": 309,
-    "trophies": 494,
+    "expLevel": 311,
+    "trophies": 514,
     "bestTrophies": 4810,
     "warStars": 737,
     "attackWins": 0,
     "defenseWins": 0,
     "builderHallLevel": 9,
-    "builderBaseTrophies": 2697,
+    "builderBaseTrophies": 2737,
     "bestBuilderBaseTrophies": 3011,
     "role": "leader",
     "warPreference": "in",
-    "donations": 245530,
+    "donations": 381410,
     "donationsReceived": 0,
     "clanCapitalContributions": 1260685,
     "clan": {
@@ -245,7 +245,7 @@
       },
       {
         "name": "Dragon",
-        "level": 9,
+        "level": 10,
         "maxLevel": 14,
         "village": "home"
       },
@@ -269,13 +269,13 @@
       },
       {
         "name": "Valkyrie",
-        "level": 8,
+        "level": 9,
         "maxLevel": 13,
         "village": "home"
       },
       {
         "name": "Golem",
-        "level": 10,
+        "level": 11,
         "maxLevel": 16,
         "village": "home"
       },
@@ -407,7 +407,7 @@
       },
       {
         "name": "Yeti",
-        "level": 6,
+        "level": 7,
         "maxLevel": 9,
         "village": "home"
       },
@@ -921,28 +921,28 @@
       {
         "name": "Wall Buster",
         "stars": 3,
-        "value": 280035,
+        "value": 281856,
         "target": 2000,
         "village": "home"
       },
       {
         "name": "Humiliator",
         "stars": 3,
-        "value": 7319,
+        "value": 7439,
         "target": 2000,
         "village": "home"
       },
       {
         "name": "Union Buster",
         "stars": 3,
-        "value": 36090,
+        "value": 36687,
         "target": 2500,
         "village": "home"
       },
       {
         "name": "Conqueror",
         "stars": 3,
-        "value": 8340,
+        "value": 8460,
         "target": 5000,
         "village": "home"
       },
@@ -956,21 +956,21 @@
       {
         "name": "Friend in Need",
         "stars": 3,
-        "value": 1985370,
+        "value": 2063405,
         "target": 25000,
         "village": "home"
       },
       {
         "name": "Mortar Mauler",
         "stars": 3,
-        "value": 28763,
+        "value": 29243,
         "target": 5000,
         "village": "home"
       },
       {
         "name": "Heroic Heist",
         "stars": 3,
-        "value": 56940455,
+        "value": 57887729,
         "target": 1000000,
         "village": "home"
       },
@@ -984,14 +984,14 @@
       {
         "name": "X-Bow Exterminator",
         "stars": 3,
-        "value": 24079,
+        "value": 24559,
         "target": 2500,
         "village": "home"
       },
       {
         "name": "Firefighter",
         "stars": 3,
-        "value": 16968,
+        "value": 17328,
         "target": 5000,
         "village": "home"
       },
@@ -1005,21 +1005,21 @@
       {
         "name": "Clan War Wealth",
         "stars": 3,
-        "value": 684918936,
+        "value": 690918936,
         "target": 100000000,
         "village": "home"
       },
       {
         "name": "Anti-Artillery",
         "stars": 3,
-        "value": 5389,
+        "value": 5404,
         "target": 2000,
         "village": "home"
       },
       {
         "name": "Sharing is caring",
         "stars": 3,
-        "value": 95878,
+        "value": 99770,
         "target": 10000,
         "village": "home"
       },
@@ -1047,7 +1047,7 @@
       {
         "name": "Un-Build It",
         "stars": 2,
-        "value": 1032,
+        "value": 1034,
         "target": 2000,
         "village": "builderBase"
       },
@@ -1103,28 +1103,28 @@
       {
         "name": "Well Seasoned",
         "stars": 3,
-        "value": 103660,
+        "value": 104210,
         "target": 50000,
         "village": "home"
       },
       {
         "name": "Shattered and Scattered",
         "stars": 3,
-        "value": 10933,
+        "value": 11171,
         "target": 4000,
         "village": "home"
       },
       {
         "name": "Not So Easy This Time",
         "stars": 3,
-        "value": 5681,
+        "value": 5801,
         "target": 2000,
         "village": "home"
       },
       {
         "name": "Bust This!",
         "stars": 3,
-        "value": 23226,
+        "value": 23805,
         "target": 2500,
         "village": "home"
       },
@@ -1138,7 +1138,7 @@
       {
         "name": "Siege Sharer",
         "stars": 3,
-        "value": 47559,
+        "value": 49504,
         "target": 5000,
         "village": "home"
       },
@@ -1159,14 +1159,14 @@
       {
         "name": "Counterspell",
         "stars": 3,
-        "value": 9554,
+        "value": 9793,
         "target": 4000,
         "village": "home"
       },
       {
         "name": "Monolith Masher",
         "stars": 3,
-        "value": 4684,
+        "value": 4803,
         "target": 2000,
         "village": "home"
       },
@@ -1187,28 +1187,28 @@
       {
         "name": "Multi-Archer Tower Terminator",
         "stars": 3,
-        "value": 6732,
+        "value": 7090,
         "target": 5000,
         "village": "home"
       },
       {
         "name": "Ricochet Cannon Crusher",
         "stars": 3,
-        "value": 6444,
+        "value": 6802,
         "target": 5000,
         "village": "home"
       },
       {
         "name": "Firespitter Finisher",
         "stars": 2,
-        "value": 2442,
+        "value": 2681,
         "target": 4000,
         "village": "home"
       },
       {
         "name": "Multi-Gear Tower Trampler",
         "stars": 2,
-        "value": 1124,
+        "value": 1242,
         "target": 2000,
         "village": "home"
       },
@@ -1222,7 +1222,7 @@
       {
         "name": "Crafter’s Nightmare",
         "stars": 3,
-        "value": 3992,
+        "value": 4111,
         "target": 2000,
         "village": "home"
       },
