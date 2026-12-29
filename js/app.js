@@ -15,6 +15,10 @@ import {
 import { buildSeries, drawPaceChart, destroyPaceChart, fmtDateKey } from './charts.js';
 
 const VIEWS = ['overview', 'log', 'todo', 'sources', 'settings'];
+// Public sync token: authorises writes to /api/xp-state (GET stays public; rotate via
+// `wrangler secret put XP_TOKEN`). Prefilled so cloud sync works without setup;
+// the Pengaturan field can still override it (stored in localStorage).
+const DEFAULT_CLOUD_TOKEN = '173d5724b251212c0903508ecd9d13ddbc077623';
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const numFull = new Intl.NumberFormat('id-ID');
 const num1 = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
@@ -149,7 +153,7 @@ function persist() {
 // ---------- cloud sync (D1 via vey99n-xp worker; optional token) ----------
 
 function cloudStatusText() {
-  if (!readCloudToken()) return `Belum aktif — data hanya di browser ini. API: ${API_BASE}`;
+  if (!cloudToken()) return `Belum aktif — data hanya di browser ini. API: ${API_BASE}`;
   if (!cloudInfo.updatedAt) return `Token tersimpan · belum ada data di awan · API: ${API_BASE}`;
   return `Tersinkron · rev ${cloudInfo.rev} · ${wibFmtStr(cloudInfo.updatedAt)} · API: ${API_BASE}`;
 }
@@ -157,23 +161,27 @@ function cloudStatusText() {
 function paintCloud() {
   setText('cloudStatus', cloudStatusText());
   const input = byId('cloudTokenInput');
-  if (input && document.activeElement !== input && !input.value) input.placeholder = readCloudToken() ? '•••• token tersimpan (isi untuk ganti)' : 'tempel token sinkron…';
-  const on = Boolean(readCloudToken());
+  if (input && document.activeElement !== input && !input.value) input.placeholder = readCloudToken() ? '•••• token tersimpan (isi untuk ganti)' : 'token bawaan aktif (isi untuk ganti)'
+  const on = Boolean(cloudToken());
   for (const id of ['cloudPullBtn', 'cloudPushBtn']) {
     const b = byId(id);
     if (b) b.disabled = !on;
   }
 }
 
+function cloudToken() {
+  return readCloudToken() || DEFAULT_CLOUD_TOKEN;
+}
+
 function scheduleCloudPush() {
-  if (!readCloudToken()) return;
+  if (!cloudToken()) return;
   cloudDirty = true;
   clearTimeout(cloudPushTimer);
   cloudPushTimer = setTimeout(() => { flushCloudPush(true); }, 1200);
 }
 
 async function flushCloudPush(silent = false) {
-  const token = readCloudToken();
+  const token = cloudToken();
   if (!token) { if (!silent) toast({ text: 'Isi token sinkron dulu di Pengaturan.', tone: 'error' }); return false; }
   clearTimeout(cloudPushTimer);
   try {
@@ -1079,7 +1087,7 @@ function bindStaticEvents() {
     const input = byId('cloudTokenInput');
     const token = String(input?.value || '').trim();
     if (!token) {
-      if (!readCloudToken()) { toast({ text: 'Tempel token sinkron dulu.', tone: 'error' }); return; }
+      if (!cloudToken()) { toast({ text: 'Tempel token sinkron dulu.', tone: 'error' }); return; }
       writeCloudToken('');
       cloudInfo = { rev: 0, updatedAt: null };
       paintCloud();
@@ -1109,10 +1117,10 @@ function bindStaticEvents() {
     focusTimer = setTimeout(() => { syncData(true); }, 3000);
   });
   window.addEventListener('online', () => {
-    if (readCloudToken() && cloudDirty) flushCloudPush(true);
+    if (cloudToken() && cloudDirty) flushCloudPush(true);
   });
   window.addEventListener('beforeunload', () => {
-    const token = readCloudToken();
+    const token = cloudToken();
     if (token && cloudDirty) pushCloudStateOnUnload(state, token, cloudInfo.rev);
   });
 }
@@ -1143,11 +1151,11 @@ async function init() {
     if (Number.isFinite(liveLevel) && liveLevel > state.level && liveLevel <= state.target) {
       state = markLevel(state, liveLevel, true);
     }
-    if (!readCloudToken()) persist();
+    if (!cloudToken()) persist();
   }
 
   // Cloud state: when a token is saved, the newer of cloud/local wins.
-  if (readCloudToken()) {
+  if (cloudToken()) {
     try {
       const cloud = await pullCloudState();
       cloudInfo = { rev: Number(cloud.rev) || 0, updatedAt: cloud.updatedAt || null };
