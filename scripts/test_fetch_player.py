@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline tests for scripts/fetch_player.py (stdlib unittest, no network)."""
 import io
+import http.client
 import json
 import sys
 import tempfile
@@ -191,6 +192,25 @@ class FetchPlayerTests(unittest.TestCase):
         self.assertEqual(data['name'], 'VEYx99N')
         self.assertEqual(len(attempts), 3)
         self.assertEqual(sleeps, [1, 2])
+
+    def test_truncated_body_is_retried_then_reported_as_fetch_error(self):
+        class Truncated:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                raise http.client.IncompleteRead(b'partial')
+
+        sleeps = []
+        with self.assertRaises(fp.FetchError) as ctx:
+            fp.fetch_json('https://example.invalid',
+                          opener=lambda req, timeout=None: Truncated(),
+                          retries=2, sleep=sleeps.append)
+        self.assertIn('IncompleteRead', str(ctx.exception))
+        self.assertEqual(sleeps, [1])
 
     def test_dry_run_writes_nothing(self):
         code, out, err, _ = self._run(argv=['--dry-run'])

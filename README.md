@@ -30,7 +30,7 @@ worker API (/api/player/#9090VYJLJ)
         └─ data/player_history.json  one entry per day (expLevel, trophies, warStars, …)
 ```
 
-XP progress per level is **not** exposed by the Clash of Clans API — the tracker keeps the daily XP log in `localStorage` (key `vey99n-xp-v1`) with export/import backup. Live `expLevel` can be synced into the tracker with one click.
+XP progress per level is **not** exposed by the Clash of Clans API — the tracker keeps the daily XP log in `localStorage` (key `vey99n-xp-v1`) with export/import backup. Live `expLevel` advances the tracker milestone automatically whenever it is ahead of the local level (no button; ignored while above `target`).
 
 ## Dynamic deploy (Cloudflare Worker `vey99n-xp`)
 
@@ -40,13 +40,16 @@ XP progress per level is **not** exposed by the Clash of Clans API — the track
 |---|---|
 | `GET /` | the static XP tracker (Workers Static Assets, repo root; `.assetsignore` hides scripts/tests/worker) |
 | `GET /api/player` | 302 → `https://ninety9n-live.m-fatihyumna20.workers.dev/api/player/%239090VYJLJ` (browser follows; that worker allows this site's origins via CORS). Worker-to-worker fetch is blocked by Cloudflare (error 1042), hence the redirect |
-| `GET /api/xp-state` | `{ state, rev, updatedAt }` from D1 `vey99n-xp-state` (table `xp_state`, one row `vey99n`) |
-| `PUT /api/xp-state` | upsert state — needs `Authorization: Bearer <XP_TOKEN>` (worker secret) |
+| `GET /api/xp-state` | `{ state, rev, updatedAt }` from D1 `vey99n-xp-state` (table `xp_state`, one row `vey99n`); response headers `ETag: "<rev>"` + `X-Rev: <rev>` |
+| `PUT /api/xp-state` | upsert state — needs `Authorization: Bearer <XP_TOKEN>` (worker secret). Optional `If-Match: <rev>` (bare rev, quoted ETag or `W/"<rev>"`): stale rev → `409` with the fresh `{ state, rev, updatedAt }` plus `ETag` / `X-Rev` headers (send `If-Match: *` or omit to force). The upsert re-checks the expected rev atomically (`ON CONFLICT … WHERE rev = ?`), so a concurrent writer yields `409` instead of a silent overwrite. Previous revisions archived in `xp_state_history` (migration `0002`), last 50 kept |
+| `GET /api/xp-state/history` | `{ revisions: [{ id, rev, updated_at }] }`, newest first; `?limit=` default 20, max 50 (no state payload) |
 | `GET /api/health` | `{ ok, worker, db }` |
 
-Frontend: on load it fetches the live player via `/api/player` (fallback `data/player.json`) and re-polls it every 5 minutes while the tab is visible. With the sync token saved in Pengaturan (`localStorage` key `vey99n-xp-token`), every change is pushed to D1 (debounced) and a fresh device pulls the newer state on load. Without a token everything still works locally.
+Frontend: on load it fetches the live player via `/api/player` (fallback `data/player.json`) and re-polls it every 60 seconds while the tab is visible (plus a debounced refresh on window focus). With the sync token saved in Pengaturan (`localStorage` key `vey99n-xp-token`), every change is pushed to D1 (debounced, `If-Match: <rev>`) and a fresh device pulls the newer state on load; a pending push is retried on the `online` event and a best-effort keepalive PUT runs on unload. Without a token everything still works locally.
 
-Deploy (from `worker/`):
+CI (`.github/workflows/ci.yml`) runs the node + python tests on every push/PR; on `main`, the gated `worker` job reuses `deploy_worker.yml` to apply D1 migrations (`0001`, `0002`) and deploy the worker automatically. `deploy_worker.yml` can also be run by hand (`workflow_dispatch`, `main` only) and needs the repo secret `CLOUDFLARE_API_TOKEN` (Settings → Secrets and variables → Actions); without it the job fails at its first step with an explicit error.
+
+Manual deploy (from `worker/`):
 
 ```bash
 node <wrangler> d1 migrations apply vey99n-xp-state --remote --config ./wrangler.toml
@@ -61,6 +64,7 @@ Static fallback: GitHub Pages (push to `main` → `pages.yml`).
 ```bash
 python3 -m http.server 8765   # http://127.0.0.1:8765/index.html
 node --test js/xp.test.mjs js/app-static.test.mjs
+node --test worker/test/api.test.mjs        # worker API (fake D1, no network)
 python3 scripts/test_fetch_player.py
 python3 scripts/fetch_player.py           # refresh data/player.json + history
 ```
@@ -74,12 +78,21 @@ js/xp.js                   formulas, pace, projection, state reducer (pure)
 js/app.js / store.js       UI + localStorage state
 js/charts.js               Chart.js pace chart
 js/theme.js toast.js freshness.js   helpers from 99N
-worker/                     Cloudflare Worker: assets + /api/player (302) + /api/xp-state (D1)
+worker/                     Cloudflare Worker: assets + /api/player (302) + /api/xp-state + /api/xp-state/history (D1)
 data/player.json player_history.json
 scripts/fetch_player.py    snapshot fetcher (stdlib only)
-.github/workflows/update_player.yml
+.github/workflows/update_player.yml  cron snapshot; ci.yml + deploy_worker.yml worker tests/deploy; pages.yml GitHub Pages
 DESIGN.md                  markup/design contract extracted from 99N
 assets/                    Clash font, XP badge, clan badge, item icons, Chart.js
 ```
+
+## Limitations & known gaps (frontend)
+
+- No per-level progress bar in the hero: the CoC API does not expose XP, so the bar was removed; the legend still shows `Level L → L+1 · N%`.
+- Live `expLevel` only advances milestones up to `target`; a live level above the target is ignored until the target is raised in Pengaturan.
+- When the live API is unreachable, the Snapshot card falls back to `data/player.json` (cron every 3 hours) and is labelled `Snapshot cadangan (cron 3 jam)`.
+- Cloud push is conflict-aware (`If-Match: <rev>`); a `409` shows `Versi lain yang lebih baru di awan` + `Tarik ulang`. The keepalive PUT on unload is best-effort and skipped while a conflict is unresolved.
+- `data/player_history.json` (cron every 3 hours) shows at most the 14 newest days; days without a cron run are missing.
+- No service worker / offline cache: the page needs network for the live API, the fallback snapshot, and cloud sync.
 
 Formulas: [Clash of Clans Wiki: Experience](https://clashofclans.fandom.com/wiki/Experience). Live data: `https://ninety9n-live.m-fatihyumna20.workers.dev/api/player/%239090VYJLJ`.

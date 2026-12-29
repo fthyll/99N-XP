@@ -25,8 +25,17 @@ jobs:
       - uses: actions/configure-pages@v5
         with:
           enablement: true
+      - name: Stage static site (no worker/scripts/tests)
+        run: |
+          mkdir -p _site
+          rsync -a             --exclude '.git' --exclude '.github' --exclude '_site' \
+            --exclude 'worker' --exclude 'scripts' \
+            --exclude 'DESIGN.md' --exclude 'README.md' \
+            --exclude '*.test.mjs' --exclude '.wrangler' --exclude '.assetsignore' \
+            --exclude '.gitignore' --exclude '.DS_Store' \
+            ./ _site/
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4

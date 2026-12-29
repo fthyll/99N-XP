@@ -19,6 +19,7 @@ const stateAt = (startLevel, total, extra = {}) => {
   const s = raw(startLevel, extra);
   return total > 0 ? setLogEntry(s, '2026-12-01', total) : s;
 };
+const rangeOf = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 // ---------- formulas ----------
 
@@ -223,17 +224,47 @@ test('markLevel sets/clears manual milestones, with undo', () => {
   assert.equal(remainingXP(m2, 400), 0);
 
   const back = markLevel(m2, 400, false);
-  assert.equal(back.level, 350);
-  assert.equal(back.manualLevel, 350);
-  assert.deepEqual(back.milestones, [350]);
+  assert.equal(back.level, 399);
+  assert.equal(back.manualLevel, 399);
+  assert.deepEqual(back.milestones, rangeOf(309, 399));
 
   assert.equal(undo(back).level, 400); // restore cleared milestone
+  assert.deepEqual(undo(back).milestones, rangeOf(309, 400));
 
   // milestones outside (start.level, target] are ignored
   assert.deepEqual(markLevel(s, 300, true), s);
   assert.deepEqual(markLevel(s, 308, true), s);
   assert.deepEqual(markLevel(s, 450, true), s);
   assert.deepEqual(markLevel(s, 350, false), s);
+});
+
+test('markLevel cascades: checking 310 from start 308 fills 309..310', () => {
+  const s = defaultState('2026-12-01'); // start.level 308
+  const m = markLevel(s, 310, true);
+  assert.deepEqual(m.milestones, rangeOf(309, 310));
+  assert.equal(m.level, 310);
+  assert.equal(m.manualLevel, 310);
+});
+
+test('markLevel cascades: unchecking 309 removes every milestone >= 309', () => {
+  const s = defaultState('2026-12-01');
+  const m = markLevel(s, 312, true);
+  assert.deepEqual(m.milestones, rangeOf(309, 312));
+  const back = markLevel(m, 309, false);
+  assert.deepEqual(back.milestones, []);
+  assert.equal(back.level, 308);
+  assert.equal(back.manualLevel, 308);
+});
+
+test('markLevel cascades: re-checking an existing top milestone fills gaps below it', () => {
+  const s = { ...defaultState('2026-12-01'), milestones: [310], manualLevel: 310 };
+  const filled = markLevel(s, 310, true);
+  assert.deepEqual(filled.milestones, rangeOf(309, 310));
+  assert.equal(filled.level, 310);
+  // unchecking a level below the lowest milestone is a no-op (nothing >= it)
+  const noop = markLevel(filled, 309, false);
+  assert.deepEqual(noop.milestones, []);
+  assert.equal(noop.level, 308);
 });
 
 test('replay above manualLevel wins and switches computedFrom to log', () => {

@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: JS tests
+        run: node --test js/xp.test.mjs js/app-static.test.mjs worker/test/api.test.mjs
+      - name: Python tests
+        run: python3 scripts/test_fetch_player.py
+
+  worker:
+    needs: tests
+    # PRs (incl. forks) have no deploy secret; only main deploys.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy_worker.yml
+    secrets: inherit

@@ -8,22 +8,57 @@ const ENV = {
   XP_TOKEN: 'rahasia-123',
 };
 
+// In-memory stand-in for the two D1 tables: xp_state (one row) + xp_state_history.
 function fakeDB(initial = null) {
   const row = { row: initial };
+  const history = [];
   return {
     row,
+    history,
     prepare(sql) {
       const stmt = {
         args: [],
         bind(...args) { stmt.args = args; return stmt; },
         async first() {
-          if (/^\s*SELECT/i.test(sql)) return row.row;
-          if (/^\s*INSERT/i.test(sql)) {
-            const [id, stateJson, now] = stmt.args;
+          if (/^\s*SELECT/i.test(sql) && /FROM xp_state\b/i.test(sql)) return row.row;
+          if (/^\s*INSERT/i.test(sql) && /INTO xp_state\b/i.test(sql)) {
+            const [id, stateJson, now, expectedRev] = stmt.args;
+            // Simulate the `WHERE xp_state.rev = ?` guard: an empty result
+            // means another writer moved rev between the SELECT and here.
+            if (/WHERE xp_state\.rev/i.test(sql) && (row.row?.rev || 0) !== expectedRev) return null;
             row.row = { id, state_json: stateJson, rev: (row.row?.rev || 0) + 1, updated_at: now };
             return { rev: row.row.rev, updated_at: now };
           }
           return null;
+        },
+        async all() {
+          if (/FROM xp_state_history/i.test(sql)) {
+            const limit = Number(stmt.args[1]) || 20;
+            const results = [...history]
+              .filter((h) => h.id === stmt.args[0])
+              .sort((a, b) => b.rev - a.rev)
+              .slice(0, limit)
+              .map(({ id, rev, updated_at }) => ({ id, rev, updated_at }));
+            return { results };
+          }
+          return { results: [] };
+        },
+        async run() {
+          if (/INSERT (?:OR REPLACE )?INTO xp_state_history/i.test(sql)) {
+            const [id, rev, stateJson, updatedAt] = stmt.args;
+            const existing = history.findIndex((h) => h.id === id && h.rev === rev);
+            if (existing >= 0) history.splice(existing, 1);
+            history.push({ id, rev, state_json: stateJson, updated_at: updatedAt });
+            return { meta: { changes: 1 } };
+          }
+          if (/DELETE FROM xp_state_history/i.test(sql)) {
+            const [id, minRev] = stmt.args;
+            for (let i = history.length - 1; i >= 0; i -= 1) {
+              if (history[i].id === id && history[i].rev < minRev) history.splice(i, 1);
+            }
+            return { meta: { changes: 1 } };
+          }
+          return { meta: { changes: 0 } };
         },
       };
       return stmt;
@@ -31,8 +66,33 @@ function fakeDB(initial = null) {
   };
 }
 
-const call = (path, opts = {}, env = ENV, fetchImpl) =>
-  handleApi(new Request(`https://vey99n-xp.example${path}`, opts), env, fetchImpl);
+const call = (path, opts = {}, env = ENV) =>
+  handleApi(new Request(`https://vey99n-xp.example${path}`, opts), env);
+
+// Wrap a fakeDB so another writer commits `concurrent` right after the first
+// xp_state SELECT of a request — the TOCTOU window a check-then-write If-Match
+// would lose.
+function racingDB(initial, concurrent) {
+  const db = fakeDB(initial);
+  const origPrepare = db.prepare.bind(db);
+  let reads = 0;
+  db.prepare = (sql) => {
+    const stmt = origPrepare(sql);
+    if (/^\s*SELECT/i.test(sql) && /FROM xp_state\b/i.test(sql)) {
+      const origFirst = stmt.first.bind(stmt);
+      stmt.first = async () => {
+        const seen = await origFirst();
+        reads += 1;
+        if (reads === 1) db.row.row = concurrent;
+        return seen;
+      };
+    }
+    return stmt;
+  };
+  return db;
+}
+
+const AUTH = { Authorization: 'Bearer rahasia-123' };
 
 test('OPTIONS preflight answers 204 with CORS headers', async () => {
   const res = await call('/api/xp-state', { method: 'OPTIONS' });
@@ -132,4 +192,167 @@ test('unknown api route and wrong method answer 404 / 405', async () => {
 test('GET /api/xp-state without DB binding answers 503', async () => {
   const res = await call('/api/xp-state', {}, { ...ENV, DB: undefined });
   assert.equal(res.status, 503);
+});
+
+test('GET /api/xp-state exposes rev via X-Rev and ETag and rev increments', async () => {
+  const env = { ...ENV, DB: fakeDB() };
+  const auth = { Authorization: 'Bearer rahasia-123' };
+  const before = await call('/api/xp-state', {}, env);
+  assert.equal(before.headers.get('X-Rev'), '0');
+
+  await call('/api/xp-state', { method: 'PUT', headers: auth, body: JSON.stringify({ state: { a: 1 } }) }, env);
+  await call('/api/xp-state', { method: 'PUT', headers: auth, body: JSON.stringify({ state: { a: 2 } }) }, env);
+
+  const res = await call('/api/xp-state', {}, env);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('X-Rev'), '2');
+  assert.equal(res.headers.get('ETag'), '"2"');
+  assert.equal((await res.json()).rev, 2);
+});
+
+test('PUT with If-Match equal to current rev succeeds', async () => {
+  const env = { ...ENV, DB: fakeDB() };
+  const auth = { Authorization: 'Bearer rahasia-123' };
+  const first = await call('/api/xp-state', {
+    method: 'PUT', headers: auth, body: JSON.stringify({ state: { a: 1 } }),
+  }, env);
+  assert.equal((await first.json()).rev, 1);
+
+  const second = await call('/api/xp-state', {
+    method: 'PUT',
+    headers: { ...auth, 'If-Match': '1' },
+    body: JSON.stringify({ state: { a: 2 } }),
+  }, env);
+  assert.equal(second.status, 200);
+  assert.equal((await second.json()).rev, 2);
+});
+
+test('PUT with stale If-Match answers 409 with the fresh state', async () => {
+  const env = { ...ENV, DB: fakeDB() };
+  const auth = { Authorization: 'Bearer rahasia-123' };
+  await call('/api/xp-state', { method: 'PUT', headers: auth, body: JSON.stringify({ state: { a: 1 } }) }, env);
+  await call('/api/xp-state', {
+    method: 'PUT', headers: { ...auth, 'If-Match': '1' }, body: JSON.stringify({ state: { a: 2 } }),
+  }, env);
+
+  const res = await call('/api/xp-state', {
+    method: 'PUT',
+    headers: { ...auth, 'If-Match': '1' },
+    body: JSON.stringify({ state: { a: 3 } }),
+  }, env);
+  assert.equal(res.status, 409);
+  assert.equal(res.headers.get('X-Rev'), '2');
+  const body = await res.json();
+  assert.deepEqual(body.state, { a: 2 });
+  assert.equal(body.rev, 2);
+  assert.ok(body.updatedAt);
+
+  // fresh state stays untouched
+  const got = await (await call('/api/xp-state', {}, env)).json();
+  assert.deepEqual(got.state, { a: 2 });
+  assert.equal(got.rev, 2);
+});
+
+test('PUT archives the previous revision and history is listed newest-first', async () => {
+  const db = fakeDB();
+  const env = { ...ENV, DB: db };
+  const auth = { Authorization: 'Bearer rahasia-123' };
+  await call('/api/xp-state', { method: 'PUT', headers: auth, body: JSON.stringify({ state: { a: 1 } }) }, env);
+  await call('/api/xp-state', { method: 'PUT', headers: auth, body: JSON.stringify({ state: { a: 2 } }) }, env);
+  await call('/api/xp-state', { method: 'PUT', headers: auth, body: JSON.stringify({ state: { a: 3 } }) }, env);
+
+  assert.deepEqual(db.history.map((h) => h.rev).sort((a, b) => a - b), [1, 2]);
+
+  const res = await call('/api/xp-state/history', {}, env);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.deepEqual(body.revisions.map((r) => r.rev), [2, 1]);
+  assert.equal(body.revisions[0].id, 'vey99n');
+  assert.ok(body.revisions[0].updated_at);
+  assert.equal('state' in body.revisions[0], false);
+  assert.equal('state_json' in body.revisions[0], false);
+
+  const one = await (await call('/api/xp-state/history?limit=1', {}, env)).json();
+  assert.deepEqual(one.revisions.map((r) => r.rev), [2]);
+
+  const capped = await (await call('/api/xp-state/history?limit=999', {}, env)).json();
+  assert.ok(capped.revisions.length <= 50);
+});
+
+test('GET /api/xp-state/history without DB binding answers 503', async () => {
+  const res = await call('/api/xp-state/history', {}, { ...ENV, DB: undefined });
+  assert.equal(res.status, 503);
+});
+
+test('If-Match accepts bare rev, quoted ETag, weak ETag and *', async () => {
+  const env = {
+    ...ENV,
+    DB: fakeDB({ id: 'vey99n', state_json: JSON.stringify({ a: 1 }), rev: 1, updated_at: 't1' }),
+  };
+  const variants = [(r) => String(r), (r) => `"${r}"`, (r) => `W/"${r}"`, () => '*'];
+  for (const [i, fmt] of variants.entries()) {
+    const res = await call('/api/xp-state', {
+      method: 'PUT', headers: { ...AUTH, 'If-Match': fmt(1 + i) }, body: JSON.stringify({ state: { i } }),
+    }, env);
+    assert.equal(res.status, 200, `If-Match: ${fmt(1 + i)}`);
+    assert.equal((await res.json()).rev, 2 + i);
+  }
+  const bad = await call('/api/xp-state', {
+    method: 'PUT', headers: { ...AUTH, 'If-Match': 'abc' }, body: JSON.stringify({ state: { i: 9 } }),
+  }, env);
+  assert.equal(bad.status, 400);
+});
+
+test('PUT with a pinned If-Match that loses the write race answers 409, not an overwrite', async () => {
+  const base = { id: 'vey99n', state_json: JSON.stringify({ a: 1 }), rev: 1, updated_at: 't1' };
+  const other = { id: 'vey99n', state_json: JSON.stringify({ a: 'other' }), rev: 2, updated_at: 't2' };
+  const db = racingDB(base, other);
+  const res = await call('/api/xp-state', {
+    method: 'PUT',
+    headers: { ...AUTH, 'If-Match': '1' },
+    body: JSON.stringify({ state: { a: 'ours' } }),
+  }, { ...ENV, DB: db });
+  assert.equal(res.status, 409);
+  const body = await res.json();
+  assert.equal(body.rev, 2);
+  assert.deepEqual(body.state, { a: 'other' });
+  assert.equal(res.headers.get('X-Rev'), '2');
+  assert.equal(db.row.row.state_json, JSON.stringify({ a: 'other' }));
+  assert.deepEqual(db.history, []);
+});
+
+test('PUT without If-Match retries after losing a write race and still succeeds', async () => {
+  const base = { id: 'vey99n', state_json: JSON.stringify({ a: 1 }), rev: 1, updated_at: 't1' };
+  const other = { id: 'vey99n', state_json: JSON.stringify({ a: 'other' }), rev: 2, updated_at: 't2' };
+  const db = racingDB(base, other);
+  const res = await call('/api/xp-state', {
+    method: 'PUT', headers: AUTH, body: JSON.stringify({ state: { a: 'ours' } }),
+  }, { ...ENV, DB: db });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).rev, 3);
+  assert.deepEqual(JSON.parse(db.row.row.state_json), { a: 'ours' });
+  assert.deepEqual(db.history.map((h) => h.rev), [2]);
+});
+
+test('history limit clamps into [1, 50] and non-GET answers 405', async () => {
+  const env = { ...ENV, DB: fakeDB() };
+  for (let i = 0; i < 3; i += 1) {
+    await call('/api/xp-state', { method: 'PUT', headers: AUTH, body: JSON.stringify({ state: { i } }) }, env);
+  }
+  const zero = await (await call('/api/xp-state/history?limit=0', {}, env)).json();
+  assert.deepEqual(zero.revisions.map((r) => r.rev), [2]);
+  const junk = await (await call('/api/xp-state/history?limit=abc', {}, env)).json();
+  assert.deepEqual(junk.revisions.map((r) => r.rev), [2, 1]);
+  assert.equal((await call('/api/xp-state/history', { method: 'POST' }, env)).status, 405);
+  assert.equal((await call('/api/xp-state/history', { method: 'DELETE' }, env)).status, 405);
+});
+
+test('history keeps the last 50 versions total (49 archived + current)', async () => {
+  const db = fakeDB();
+  const env = { ...ENV, DB: db };
+  for (let i = 0; i < 55; i += 1) {
+    await call('/api/xp-state', { method: 'PUT', headers: AUTH, body: JSON.stringify({ state: { i } }) }, env);
+  }
+  const revs = db.history.map((h) => h.rev).sort((a, b) => a - b);
+  assert.deepEqual(revs, Array.from({ length: 49 }, (_, k) => 6 + k));
 });

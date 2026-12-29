@@ -67,7 +67,7 @@ export async function fetchCloudPlayer() {
   const res = await fetch(CLOUD_PLAYER_URL, { cache: 'no-store', redirect: 'follow' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body = await res.json();
-  if (body && body.player && typeof body.player === 'object') return body;
+  if (body && body.player && typeof body.player === 'object') return { ...body, live: body.live !== false };
   if (body && typeof body === 'object' && body.tag) {
     return { fetchedAt: new Date().toISOString(), source: CLOUD_PLAYER_URL, live: true, player: body };
   }
@@ -81,12 +81,27 @@ export async function pullCloudState() {
   return res.json();
 }
 
-/** Push state with the bearer token; throws Error with .status on failure. */
-export async function pushCloudState(state, token) {
+/** Same GET under an explicit name: current { rev, updatedAt, state } before a conditional PUT. */
+export async function pullCloudMeta() {
+  return pullCloudState();
+}
+
+/**
+ * Push state with the bearer token; throws Error with .status on failure.
+ * `rev` (last known cloud rev) becomes If-Match; when omitted it is read via
+ * pullCloudMeta(). A 409 carries the remote { state, rev, updatedAt } on err.body.
+ */
+export async function pushCloudState(state, token, rev) {
   if (!token) throw new Error('Token sinkron belum diisi');
+  let base = rev;
+  if (base === undefined || base === null) {
+    try { base = (await pullCloudMeta()).rev; } catch { /* offline / old worker: unconditional PUT */ }
+  }
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+  if (Number(base) > 0) headers['If-Match'] = String(base);
   const res = await fetch(CLOUD_STATE_URL, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    headers,
     body: JSON.stringify({ state }),
   });
   let body = {};
@@ -94,7 +109,19 @@ export async function pushCloudState(state, token) {
   if (!res.ok) {
     const err = new Error(body?.error || `HTTP ${res.status}`);
     err.status = res.status;
+    err.body = body;
     throw err;
   }
   return body;
+}
+
+/** Best-effort PUT that survives page unload (fetch keepalive); returns false when skipped. */
+export function pushCloudStateOnUnload(state, token, rev) {
+  if (!token) return false;
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+  if (Number(rev) > 0) headers['If-Match'] = String(rev);
+  try {
+    fetch(CLOUD_STATE_URL, { method: 'PUT', headers, body: JSON.stringify({ state }), keepalive: true });
+    return true;
+  } catch { return false; }
 }

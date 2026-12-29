@@ -34,4 +34,4 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add data/player.json data/player_history.json
-          git diff --cached --quiet || (git commit -m 'Update player snapshot' && git push)
+          git diff --cached --quiet || (git commit -m 'Update player snapshot' && git pull --rebase --autostash && git push)

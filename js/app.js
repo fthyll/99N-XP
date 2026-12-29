@@ -10,7 +10,7 @@ import { osTheme, readTheme, saveTheme } from './theme.js';
 import { STORAGE_KEY, SAVED_AT_KEY, loadState, saveState, writeSavedAt } from './store.js';
 import {
   API_BASE, CLOUD_STATE_URL, CLOUD_PLAYER_URL,
-  readCloudToken, writeCloudToken, fetchCloudPlayer, pullCloudState, pushCloudState,
+  readCloudToken, writeCloudToken, fetchCloudPlayer, pullCloudState, pushCloudState, pushCloudStateOnUnload,
 } from './store.js';
 import { buildSeries, drawPaceChart, destroyPaceChart, fmtDateKey } from './charts.js';
 
@@ -45,9 +45,13 @@ let toaster = null;
 let saveWarned = false;
 let freshTimer = null;
 let cloudPushTimer = null;
+let cloudDirty = false;
 let cloudInfo = { rev: 0, updatedAt: null };
 let cloudWarned = false;
 let livePoll = null;
+let focusTimer = null;
+let playerHistory = null;   // entries from data/player_history.json (null until loaded)
+let historyFailed = false;
 
 // ---------- tiny DOM helpers ----------
 
@@ -163,6 +167,7 @@ function paintCloud() {
 
 function scheduleCloudPush() {
   if (!readCloudToken()) return;
+  cloudDirty = true;
   clearTimeout(cloudPushTimer);
   cloudPushTimer = setTimeout(() => { flushCloudPush(true); }, 1200);
 }
@@ -172,8 +177,9 @@ async function flushCloudPush(silent = false) {
   if (!token) { if (!silent) toast({ text: 'Isi token sinkron dulu di Pengaturan.', tone: 'error' }); return false; }
   clearTimeout(cloudPushTimer);
   try {
-    const res = await pushCloudState(state, token);
+    const res = await pushCloudState(state, token, cloudInfo.rev || undefined);
     cloudInfo = { rev: Number(res.rev) || cloudInfo.rev, updatedAt: res.updatedAt || new Date().toISOString() };
+    cloudDirty = false;
     cloudWarned = false;
     paintCloud();
     if (!silent) toast({ text: `Tersinkron ke awan · rev ${cloudInfo.rev}`, tone: 'good' });
@@ -184,6 +190,20 @@ async function flushCloudPush(silent = false) {
       toast({ text: 'Token sinkron ditolak (401). Periksa token di Pengaturan.', tone: 'error' });
       cloudWarned = true;
       return false;
+    }
+    if (err?.status === 409) {
+      // Remote moved on: remember its rev so the next explicit push is clean,
+      // drop the dirty flag so neither 'online' nor unload overwrites it blind.
+      cloudInfo = { rev: Number(err.body?.rev) || cloudInfo.rev, updatedAt: err.body?.updatedAt || cloudInfo.updatedAt };
+      cloudDirty = false;
+      cloudWarned = true;
+      paintCloud();
+      toast({
+        text: 'Versi lain yang lebih baru di awan — tarik ulang?',
+        tone: 'error',
+        action: { label: 'Tarik ulang', onClick: () => { pullCloud(true); } },
+      });
+      return 'conflict';
     }
     if (!silent || !cloudWarned) {
       cloudWarned = true;
@@ -242,7 +262,7 @@ async function fetchPlayer(bust) {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const json = await res.json();
   if (!json || typeof json !== 'object' || !json.player) throw new Error('Payload tidak valid');
-  return json;
+  return { ...json, live: false };
 }
 
 function paintFreshness() {
@@ -250,6 +270,7 @@ function paintFreshness() {
   if (!el) return;
   const iso = live?.fetchedAt;
   const f = iso ? freshness(iso) : null;
+  const fallback = live?.live === false;
   const label = el.querySelector('.fresh-label');
   const sub = el.querySelector('.fresh-sub');
   if (!f || f.state === 'unknown') {
@@ -257,8 +278,8 @@ function paintFreshness() {
     if (label) label.textContent = 'Belum ada snapshot';
     if (sub) sub.textContent = '';
   } else {
-    el.dataset.state = f.state === 'live' ? 'live' : 'stale';
-    if (label) label.textContent = f.state === 'live' ? 'Snapshot live' : 'Snapshot lama';
+    el.dataset.state = f.state === 'live' && !fallback ? 'live' : 'stale';
+    if (label) label.textContent = fallback ? 'Snapshot cadangan' : f.state === 'live' ? 'Snapshot live' : 'Snapshot lama';
     if (sub) sub.textContent = `${wibFmtStr(iso)} · ${relAgeId(Date.now() - new Date(iso).getTime())}`;
   }
   el.title = iso ? `Snapshot terakhir: ${wibFmtStr(iso)}` : 'Snapshot pemain belum tersedia';
@@ -274,12 +295,12 @@ async function syncData(silent = false) {
     const nextMs = next.fetchedAt ? new Date(next.fetchedAt).getTime() : NaN;
     const changed = !Number.isFinite(prevMs)
       || (Number.isFinite(nextMs) && nextMs - prevMs > 1000)
-      || next?.live === true
       || next?.player?.expLevel !== prevLevel;
     live = next;
     liveFailed = false;
     const levelled = applyLiveLevel();
     paintFreshness();
+    await loadHistory();
     render();
     if (levelled) toast({ text: `Level live ${state.level} — tersinkron otomatis`, tone: 'good' });
     else if (!silent) {
@@ -311,19 +332,6 @@ async function retryLive() {
   }
   paintFreshness();
   render();
-}
-
-function syncToLive() {
-  const lvl = Math.floor(Number(live?.player?.expLevel));
-  if (!Number.isFinite(lvl) || lvl <= state.level) return;
-  if (lvl > state.target) {
-    toast({ text: `Level ${lvl} di atas target ${state.target}; naikkan target di Pengaturan dulu.`, tone: 'error' });
-    return;
-  }
-  const before = state.level;
-  commit(markLevel(state, lvl, true));
-  if (state.level > before) toast({ text: `Naik ke level ${state.level}!`, tone: 'good' });
-  else toast({ text: 'Level sudah sama.', tone: 'info' });
 }
 
 // Hero level follows the live API: whenever the snapshot's expLevel is ahead of
@@ -368,10 +376,6 @@ function renderHero(info) {
     const [tone, label] = STATUS_CHIP[info.status] || STATUS_CHIP.ontrack;
     meta.append(el('span', { class: `xp-chip ${tone}`, text: label }));
   }
-  const fill = byId('heroBarFill');
-  if (fill) fill.style.setProperty('--pct', `${pct.toFixed(1)}%`);
-  const bar = byId('heroBar');
-  if (bar) bar.setAttribute('aria-valuenow', String(Math.round(pct)));
   setText('heroLegendL', state.level >= 500
     ? 'Level 500 · level maksimum'
     : `Level ${state.level} → ${state.level + 1} · ${Math.round(pct)}%`);
@@ -396,15 +400,77 @@ function renderStats(info) {
   for (const [label, value, sub] of tiles) grid.append(statTile(label, value, sub));
 }
 
+// ---------- player history (data/player_history.json, cron every 3 hours) ----------
+
+const HISTORY_MAX = 14;
+
+async function loadHistory() {
+  try {
+    const res = await fetch('data/player_history.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    const entries = Array.isArray(json?.entries) ? json.entries
+      : Array.isArray(json?.history) ? json.history
+        : Array.isArray(json) ? json : null;
+    if (!entries) throw new Error('Payload tidak valid');
+    playerHistory = entries;
+    historyFailed = false;
+  } catch {
+    historyFailed = true;
+  }
+  return playerHistory;
+}
+
+const histNum = (v) => (v === null || v === undefined || v === '' ? '—' : nf(v));
+
+function renderHistory() {
+  const host = byId('historyHost');
+  const empty = byId('historyEmpty');
+  const chip = byId('historyChip');
+  if (!host) return;
+  const rows = (Array.isArray(playerHistory) ? playerHistory : [])
+    .filter((e) => e && typeof e === 'object')
+    .slice()
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+    .slice(0, HISTORY_MAX);
+  clear(host);
+  if (chip) {
+    chip.className = `xp-chip ${historyFailed ? 'bad' : rows.length ? 'ok' : ''}`.trim();
+    chip.textContent = historyFailed ? 'Gagal dimuat'
+      : playerHistory === null ? 'Memuat…' : `${rows.length} hari`;
+  }
+  setText('historyEmptyTitle', historyFailed ? 'Riwayat harian gagal dimuat' : 'Belum ada riwayat harian');
+  show(empty, rows.length === 0 && (playerHistory !== null || historyFailed));
+  show(host, rows.length > 0);
+  if (!rows.length) return;
+  const tbody = el('tbody');
+  for (const e of rows) {
+    const key = String(e.date || '');
+    tbody.append(el('tr', {},
+      el('td', { text: DATE_RE.test(key) ? dateFmt(key) : (key || '—') }),
+      el('td', { class: 'num', text: histNum(e.expLevel) }),
+      el('td', { class: 'num', text: histNum(e.trophies) }),
+      el('td', { class: 'num', text: histNum(e.warStars) }),
+      el('td', { class: 'num', text: histNum(e.donations) })));
+  }
+  host.append(el('table', { class: 'xp-log' },
+    el('caption', { class: 'sr-only', text: 'Sejarah pemain harian (maksimal 14 baris terbaru)' }),
+    el('thead', {}, el('tr', {},
+      el('th', { scope: 'col', text: 'Tanggal' }),
+      el('th', { scope: 'col', class: 'num', text: 'Level' }),
+      el('th', { scope: 'col', class: 'num', text: 'Piala' }),
+      el('th', { scope: 'col', class: 'num', text: 'War Stars' }),
+      el('th', { scope: 'col', class: 'num', text: 'Donasi' }))),
+    tbody));
+}
+
 function renderLive() {
   const body = byId('liveStats');
   const chip = byId('liveChip');
   const fail = byId('liveFail');
-  const action = byId('liveAction');
   clear(body);
   if (liveFailed || !live) {
     show(body, false);
-    show(action, false);
     show(fail, true);
     if (chip) { chip.className = 'xp-chip bad'; chip.textContent = 'Gagal dimuat'; }
     setText('liveFetched', 'Snapshot pemain tidak tersedia.');
@@ -414,11 +480,16 @@ function renderLive() {
   show(fail, false);
   const p = live.player || {};
   const f = freshness(live.fetchedAt);
+  const fallback = live.live === false;
   if (chip) {
-    chip.className = `xp-chip ${f.state === 'live' ? 'ok' : f.state === 'stale' ? 'warn' : ''}`.trim();
-    chip.textContent = f.state === 'live' ? 'Live' : f.state === 'stale' ? 'Stale' : 'Tidak diketahui';
+    const tone = fallback ? 'warn' : f.state === 'live' ? 'ok' : f.state === 'stale' ? 'warn' : '';
+    chip.className = `xp-chip ${tone}`.trim();
+    chip.textContent = fallback ? 'Snapshot cadangan (cron 3 jam)'
+      : f.state === 'live' ? 'Live' : f.state === 'stale' ? 'Stale' : 'Tidak diketahui';
   }
-  setText('liveFetched', `Snapshot diambil ${wibFmtStr(live.fetchedAt)} · level ${p.expLevel ?? '—'}`);
+  setText('liveFetched', fallback
+    ? `Snapshot cadangan ${wibFmtStr(live.fetchedAt)} · level ${p.expLevel ?? '—'} — API live tidak terjangkau`
+    : `Snapshot diambil ${wibFmtStr(live.fetchedAt)} · level ${p.expLevel ?? '—'}`);
   const liveLevel = Math.floor(Number(p.expLevel));
   const localCompare = !Number.isFinite(liveLevel) ? 'Data level tidak tersedia'
     : liveLevel > state.level ? `Lebih tinggi dari progres lokal (${state.level})`
@@ -434,10 +505,6 @@ function renderLive() {
     ['Clan', p.clan?.name || '—', p.clan ? `Level ${p.clan.clanLevel} · ${p.clan.tag}` : 'Tidak ada data clan'],
   ];
   if (body) for (const [label, value, sub] of tiles) body.append(statTile(label, value, sub));
-  const canSync = Number.isFinite(liveLevel) && liveLevel > state.level;
-  show(action, canSync, 'flex');
-  const btn = byId('liveSyncBtn');
-  if (btn) btn.textContent = canSync ? `Sinkronkan ke level ${liveLevel}` : 'Sinkronkan';
 }
 
 // ---------- Pace chart ----------
@@ -632,17 +699,8 @@ function doUndo() {
 // ---------- Target Level ----------
 
 function toggleLevel(level, checked) {
-  let next;
-  if (checked) {
-    next = markLevel(state, level, true);
-  } else {
-    // markLevel removes one milestone only; unchecking a level means "not
-    // there yet", so every milestone at or above it is dropped too.
-    next = state;
-    for (const m of (state.milestones || []).filter((x) => x >= level)) next = markLevel(next, m, false);
-  }
   const before = state.level;
-  commit(next);
+  commit(markLevel(state, level, checked));
   if (checked) {
     toast({ text: state.level >= level ? `Naik ke level ${state.level}!` : `Level ${level} ditandai.`, tone: 'good' });
   } else if (state.level >= level) {
@@ -734,26 +792,33 @@ function logDonation() {
 
 // ---------- Pengaturan ----------
 
+// Only auto-fill a settings field the user has not edited since the last fill.
+function fillField(node, value) {
+  if (!node || node.dataset.dirty === '1') return;
+  node.value = value;
+}
+
 function renderSettings(today, force = false) {
   const form = byId('settingsForm');
+  if (force && form) form.querySelectorAll('[data-dirty="1"]').forEach((n) => { delete n.dataset.dirty; });
   if (form && (force || !form.contains(document.activeElement))) {
     const target = byId('setTarget');
     if (target) {
-      target.value = String(state.target);
+      fillField(target, String(state.target));
       target.min = String(Math.min(500, state.level + 1));
     }
     const deadline = byId('setDeadline');
     if (deadline) {
-      deadline.value = state.deadline;
+      fillField(deadline, state.deadline);
       deadline.min = today;
     }
     const start = byId('setStart');
     if (start) {
-      start.value = state.start.since;
+      fillField(start, state.start.since);
       start.max = state.deadline;
     }
     const startLevel = byId('setStartLevel');
-    if (startLevel) startLevel.value = String(state.start.level);
+    if (startLevel) fillField(startLevel, String(state.start.level));
   }
   setText('storageKeyText', STORAGE_KEY);
   setText('savedAtText', lastSavedAt ? wibFmtStr(lastSavedAt) : '—');
@@ -917,6 +982,7 @@ function render() {
   renderHero(info);
   renderStats(info);
   renderLive();
+  renderHistory();
   renderChart(today);
   renderLog();
   renderTodo();
@@ -951,7 +1017,6 @@ function bindStaticEvents() {
     renderChart(todayLocal());
   });
 
-  byId('liveSyncBtn')?.addEventListener('click', syncToLive);
   byId('liveRetry')?.addEventListener('click', retryLive);
 
   byId('logForm')?.addEventListener('submit', submitLogForm);
@@ -968,6 +1033,9 @@ function bindStaticEvents() {
   byId('calcLogBtn')?.addEventListener('click', logDonation);
 
   byId('settingsForm')?.addEventListener('submit', applySettings);
+  byId('settingsForm')?.addEventListener('input', (e) => {
+    if (e.target?.dataset) e.target.dataset.dirty = '1';
+  });
   byId('resetBtn')?.addEventListener('click', resetAll);
 
   byId('cloudSaveBtn')?.addEventListener('click', async () => {
@@ -983,14 +1051,10 @@ function bindStaticEvents() {
     }
     writeCloudToken(token);
     if (input) { input.value = ''; input.placeholder = '•••• token tersimpan (isi untuk ganti)'; }
-    // Validate the token by pushing the current local state, then pull if the cloud is newer.
+    // Validate the token by pushing the current local state; a 409 keeps the token
+    // (it is valid, the cloud is just newer) and offers the pull toast.
     const pushed = await flushCloudPush(true);
     if (pushed) {
-      const cloud = await pullCloudState().catch(() => null);
-      if (cloud) {
-        cloudInfo = { rev: Number(cloud.rev) || cloudInfo.rev, updatedAt: cloud.updatedAt || cloudInfo.updatedAt };
-        paintCloud();
-      }
       toast({ text: `Token tersimpan · sinkron aktif (rev ${cloudInfo.rev})`, tone: 'good' });
     } else {
       writeCloudToken('');
@@ -999,6 +1063,21 @@ function bindStaticEvents() {
   });
   byId('cloudPullBtn')?.addEventListener('click', () => { pullCloud(true); });
   byId('cloudPushBtn')?.addEventListener('click', () => { flushCloudPush(false); });
+
+  // Live data: re-check when the tab regains focus (debounced) and push any
+  // pending cloud change as soon as the network is back; keepalive PUT on unload.
+  window.addEventListener('focus', () => {
+    if (document.visibilityState !== 'visible') return;
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => { syncData(true); }, 3000);
+  });
+  window.addEventListener('online', () => {
+    if (readCloudToken() && cloudDirty) flushCloudPush(true);
+  });
+  window.addEventListener('beforeunload', () => {
+    const token = readCloudToken();
+    if (token && cloudDirty) pushCloudStateOnUnload(state, token, cloudInfo.rev);
+  });
 }
 
 // ---------- boot ----------
@@ -1019,6 +1098,7 @@ async function init() {
     live = null;
     liveFailed = true;
   }
+  await loadHistory();
 
   // Fresh state: lift the default level to the live expLevel.
   if (loaded.fresh) {
@@ -1053,7 +1133,7 @@ async function init() {
   render();
   paintFreshness();
   freshTimer ||= setInterval(paintFreshness, 60000);
-  livePoll ||= setInterval(() => { if (document.visibilityState === 'visible') syncData(true); }, 300000);
+  livePoll ||= setInterval(() => { if (document.visibilityState === 'visible') syncData(true); }, 60000);
 }
 
 window.syncData = syncData;

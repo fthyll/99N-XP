@@ -57,6 +57,7 @@ entry is left byte-identical so git sees no diff.
 CLI: python3 scripts/fetch_player.py [--url URL] [--data-dir DIR] [--dry-run] [--quiet]
 """
 import argparse
+import http.client
 import json
 import os
 import sys
@@ -111,7 +112,7 @@ def fetch_json(url, timeout=TIMEOUT, retries=RETRIES, sleep=time.sleep, opener=N
             last = f'HTTP {exc.code} {exc.reason}'
             if exc.code not in RETRYABLE_STATUS:
                 raise FetchError(f'fetch failed for {url}: {last}') from exc
-        except (urllib.error.URLError, OSError) as exc:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
             last = f'{type(exc).__name__}: {getattr(exc, "reason", exc)}'
         if attempt < retries:
             sleep(attempt)

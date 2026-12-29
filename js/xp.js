@@ -4,7 +4,9 @@
 //   history:[], manualLevel, milestones:[], computedFrom}.
 // Derivation: level/xp ALWAYS replay start.level + log (xp 0 at start, capped at 500 with xp 0).
 //   manualLevel = max(start.level, highest entry in milestones); milestones are the checked boxes
-//   (levels > start.level and <= target). level = max(manualLevel, replay.level);
+//   (levels > start.level and <= target). Checking level L cascades: every level
+//   (start.level, L] becomes a milestone; unchecking L drops all milestones >= L.
+//   level = max(manualLevel, replay.level);
 //   xp = replay.xp when replay.level >= manualLevel else 0; computedFrom = 'log' if replay.level > manualLevel else 'manual'.
 //   manualLevel is mirrored for states stored without a milestones array.
 
@@ -153,6 +155,8 @@ export function setLogEntry(state, dateKey, amountOrNull) {
   return derive(s);
 }
 
+// markLevel cascades: checking level L marks every level (start.level, L] done;
+// unchecking L drops every milestone >= L (a later milestone implies the earlier ones).
 export function markLevel(state, level, done) {
   const s = clone(state);
   const startLevel = clampLevel(s.start?.level ?? 1);
@@ -160,10 +164,17 @@ export function markLevel(state, level, done) {
   const l = clampLevel(level);
   if (l <= startLevel || l > target) return s;
   const ms = Array.isArray(s.milestones) ? [...s.milestones] : [];
-  const has = ms.includes(l);
-  if (Boolean(done) === has) return s;
+  let next;
+  if (done) {
+    const filled = [...ms];
+    for (let L = startLevel + 1; L <= l; L++) filled.push(L);
+    next = [...new Set(filled)].sort((a, b) => a - b);
+  } else {
+    next = ms.filter((x) => x < l);
+  }
+  if (next.length === ms.length && next.every((x, i) => x === ms[i])) return s;
   pushHistory(s, null, 0);
-  s.milestones = done ? [...ms, l].sort((a, b) => a - b) : ms.filter((x) => x !== l);
+  s.milestones = next;
   return derive(s);
 }
 

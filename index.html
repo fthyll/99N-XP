@@ -108,7 +108,7 @@
             <div class="xp-hero">
               <div class="xp-hero-badge">
                 <img src="assets/xp/xp-badge.webp" alt="" width="168" height="168">
-                <span id="heroLevel" class="xp-hero-level">—</span>
+                <span id="heroLevel" class="xp-hero-level" aria-live="polite">—</span>
               </div>
               <div class="xp-hero-info">
                 <h2 class="xp-hero-name">VEYx99N</h2>
@@ -116,9 +116,6 @@
                 <div id="heroMeta" class="xp-hero-meta"></div>
               </div>
               <div class="xp-hero-bar-row">
-                <div id="heroBar" class="xp-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="XP menuju level berikutnya">
-                  <span id="heroBarFill" class="xp-bar-fill" style="--pct:0%"></span>
-                </div>
                 <div class="xp-bar-legend"><span id="heroLegendL">Level —</span><span id="heroLegendR">Total XP: —</span></div>
               </div>
             </div>
@@ -134,9 +131,6 @@
             <div class="grid gap-3">
               <p id="liveFetched" class="xp-form-hint">Memuat snapshot pemain…</p>
               <dl id="liveStats" class="xp-stats" aria-label="Statistik pemain dari API"></dl>
-              <div id="liveAction" class="xp-form-actions" style="display:none">
-                <button type="button" id="liveSyncBtn" class="xp-btn-primary">Sinkronkan</button>
-              </div>
               <div id="liveFail" class="empty-state" style="display:none">
                 <strong>Snapshot pemain gagal dimuat</strong>
                 <p>Periksa koneksi lalu coba lagi — data live dibaca dari <code>data/player.json</code>.</p>
@@ -159,6 +153,19 @@
               <p>Periksa tanggal mulai dan deadline di tab Pengaturan.</p>
             </div>
             <div id="paceTable" class="sr-only"></div>
+          </div>
+
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head">
+              <h2>Sejarah 14 Hari</h2>
+              <span id="historyChip" class="xp-chip">Memuat…</span>
+            </div>
+            <div id="historyHost" class="xp-log-wrap"></div>
+            <div id="historyEmpty" class="empty-state" style="display:none">
+              <strong id="historyEmptyTitle">Belum ada riwayat harian</strong>
+              <p>Riwayat ditulis cron GitHub Actions tiap 3 jam ke <code>data/player_history.json</code>.</p>
+            </div>
+            <p class="xp-form-hint mt-2">Tanggal, level, piala, war stars, dan donasi per hari dari <code>data/player_history.json</code> (maksimal 14 baris terbaru).</p>
           </div>
         </section>
 
