@@ -7,7 +7,7 @@ import {
 import { freshness } from './freshness.js';
 import { createToaster } from './toast.js';
 import { osTheme, readTheme, saveTheme } from './theme.js';
-import { STORAGE_KEY, SAVED_AT_KEY, loadState, saveState, writeSavedAt } from './store.js';
+import { STORAGE_KEY, SAVED_AT_KEY, loadState, saveState, writeSavedAt, readSyncedRev, writeSyncedRev } from './store.js';
 import {
   API_BASE, CLOUD_STATE_URL, CLOUD_PLAYER_URL,
   readCloudToken, writeCloudToken, fetchCloudPlayer, pullCloudState, pushCloudState, pushCloudStateOnUnload,
@@ -179,6 +179,7 @@ async function flushCloudPush(silent = false) {
   try {
     const res = await pushCloudState(state, token, cloudInfo.rev || undefined);
     cloudInfo = { rev: Number(res.rev) || cloudInfo.rev, updatedAt: res.updatedAt || new Date().toISOString() };
+    writeSyncedRev(cloudInfo.rev);
     cloudDirty = false;
     cloudWarned = false;
     paintCloud();
@@ -1151,13 +1152,16 @@ async function init() {
       const cloud = await pullCloudState();
       cloudInfo = { rev: Number(cloud.rev) || 0, updatedAt: cloud.updatedAt || null };
       const remote = cloud.state ? validateState(cloud.state, today) : null;
-      const cloudMs = cloud.updatedAt ? Date.parse(cloud.updatedAt) : 0;
-      const localMs = lastSavedAt ? Date.parse(lastSavedAt) : 0;
-      if (remote && (loaded.fresh || cloudMs > localMs)) {
+      // Pull when this device is fresh or has never synced/edited since the
+      // cloud rev it knows; a device with unsynced local edits pushes instead.
+      const syncedRev = readSyncedRev();
+      const cloudAhead = syncedRev === null || (Number(cloud.rev) || 0) > syncedRev;
+      if (remote && cloudAhead) {
         state = remote;
         lastSavedAt = cloud.updatedAt || lastSavedAt;
         saveState(state);
         writeSavedAt(lastSavedAt);
+        writeSyncedRev(Number(cloud.rev) || 0);
       } else if (!loaded.fresh) {
         scheduleCloudPush();
       }

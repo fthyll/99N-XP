@@ -8,8 +8,23 @@ import { validateState, defaultState } from './xp.js';
 export const STORAGE_KEY = 'vey99n-xp-v1';
 export const SAVED_AT_KEY = 'vey99n-xp-v1-saved-at';
 
+// Timestamp written only by real commits (persist()); the cloud rev it came from
+// (or 'local') lets a device tell whether the cloud moved on since its last save.
 export function readSavedAt() {
   try { return localStorage.getItem(SAVED_AT_KEY) || null; } catch { return null; }
+}
+
+export const SYNCED_REV_KEY = 'vey99n-xp-synced-rev';
+
+export function readSyncedRev() {
+  try { const v = localStorage.getItem(SYNCED_REV_KEY); return v === null ? null : Number(v); } catch { return null; }
+}
+
+export function writeSyncedRev(rev) {
+  try {
+    if (rev === null || rev === undefined) localStorage.removeItem(SYNCED_REV_KEY);
+    else localStorage.setItem(SYNCED_REV_KEY, String(rev));
+  } catch { /* storage blocked */ }
 }
 
 export function writeSavedAt(iso) {
