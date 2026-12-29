@@ -2,7 +2,7 @@
 // XP math lives in js/xp.js; this module only renders state + wires events.
 // All dynamic DOM goes through el()/textContent — never innerHTML.
 import {
-  xpNext, totalXP, addXP, undo, setLogEntry, markLevel, pace, donationXP, validateState, defaultState,
+  xpNext, totalXP, addXP, undo, setLogEntry, markLevel, pace, donationXP, validateState, defaultState, donationSync,
 } from './xp.js';
 import { freshness } from './freshness.js';
 import { createToaster } from './toast.js';
@@ -299,6 +299,7 @@ async function syncData(silent = false) {
     live = next;
     liveFailed = false;
     const levelled = applyLiveLevel();
+    applyDonationXP();
     paintFreshness();
     await loadHistory();
     render();
@@ -325,6 +326,7 @@ async function retryLive() {
     live = await fetchPlayer(true);
     liveFailed = false;
     applyLiveLevel();
+    applyDonationXP();
     toast({ text: 'Snapshot pemain dimuat.', tone: 'good' });
   } catch {
     liveFailed = true;
@@ -344,6 +346,31 @@ function applyLiveLevel() {
   if (state.level <= before) return false;
   persist();
   return true;
+}
+
+// Donation rule: every +72 donations (live API `player.donations`) adds 80 XP to
+// today's log. Baseline is set on first sight (no retro XP); a season reset
+// (donations < cursor) just re-baselines. Remainder <72 is carried forward.
+function applyDonationXP() {
+  const d = Math.floor(Number(live?.player?.donations));
+  if (!Number.isFinite(d)) return 0;
+  const res = donationSync(d, state.donationCursor);
+  if (!res) return 0;
+  if (state.donationCursor === res.cursor && res.xp === 0) return 0;
+  let next = { ...state, donationCursor: res.cursor };
+  if (res.xp > 0) {
+    const before = next.level;
+    next = addXP(next, res.xp, todayLocal());
+    next = { ...next, donationCursor: res.cursor };
+    state = next;
+    persist();
+    const units = Math.round(res.xp / 80);
+    toast({ text: `Donasi +${nf(units * 72)} → +${nf(res.xp)} XP${state.level > before ? ` · naik ke level ${state.level}!` : ''}`, tone: 'good' });
+    return res.xp;
+  }
+  state = next;
+  persist();
+  return 0;
 }
 
 // ---------- stats ----------
@@ -509,6 +536,11 @@ function renderLive() {
     ['Clan', p.clan?.name || '—', p.clan ? `Level ${p.clan.clanLevel} · ${p.clan.tag}` : 'Tidak ada data clan'],
   ];
   if (body) for (const [label, value, sub] of tiles) body.append(statTile(label, value, sub));
+  const cursor = Number.isFinite(Number(state.donationCursor)) ? Number(state.donationCursor) : null;
+  const donations = Math.floor(Number(p.donations));
+  setText('donationRuleText', cursor == null
+    ? 'Aturan donasi otomatis: setiap +72 donasi → +80 XP ke log hari ini (baseline diset saat pertama terpantau).'
+    : `Aturan donasi otomatis: setiap +72 donasi → +80 XP · terkonversi s.d. ${nf(cursor)} donasi · pending ${Number.isFinite(donations) ? nf(Math.max(0, donations - cursor)) : '—'} donasi`);
 }
 
 // ---------- Pace chart ----------
@@ -1133,6 +1165,7 @@ async function init() {
   }
 
   applyLiveLevel();
+  applyDonationXP();
   applyRoute();
   render();
   paintFreshness();

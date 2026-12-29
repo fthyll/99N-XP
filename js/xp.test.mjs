@@ -4,6 +4,7 @@ import {
   xpNext, totalXP, remainingXP, daysLeft, dailyQuota, pace,
   addXP, undo, setLogEntry, markLevel, donationXP, sourceBreakdown,
   validateState, migrate, defaultState,
+  donationSync, DONATION_STEP, DONATION_XP,
 } from './xp.js';
 
 const DAY = 86400000;
@@ -475,4 +476,37 @@ test('sourceBreakdown sums and skips invalid entries', () => {
   assert.equal(bad.total, 10);
   assert.equal(bad.bySource.x, undefined);
   assert.deepEqual(sourceBreakdown('nope'), { total: 0, bySource: {} });
+});
+
+
+// ---------- donationSync (72 donasi = 80 XP) ----------
+
+test('donationSync: first sight sets baseline without retro XP', () => {
+  assert.deepEqual(donationSync(500, null), { xp: 0, cursor: 500 });
+  assert.deepEqual(donationSync(500, undefined), { xp: 0, cursor: 500 });
+});
+
+test('donationSync: 71 no XP, 72 gives 80 XP, remainder carried', () => {
+  assert.deepEqual(donationSync(571, 500), { xp: 0, cursor: 500 });
+  assert.deepEqual(donationSync(572, 500), { xp: 80, cursor: 572 });
+  // 150 delta = 2 units (144) + 6 carried
+  assert.deepEqual(donationSync(650, 500), { xp: 160, cursor: 644 });
+  assert.deepEqual(donationSync(649, 644), { xp: 0, cursor: 644 });
+  assert.deepEqual(donationSync(650, 644), { xp: 0, cursor: 644 });
+  assert.deepEqual(donationSync(716, 644), { xp: 80, cursor: 716 });
+});
+
+test('donationSync: multi units and custom step/xp', () => {
+  assert.deepEqual(donationSync(1000, 0), { xp: Math.floor(1000 / 72) * 80, cursor: Math.floor(1000 / 72) * 72 });
+  assert.deepEqual(donationSync(100, 0, 10, 5), { xp: 50, cursor: 100 });
+});
+
+test('donationSync: season reset (donations < cursor) re-baselines with no negative XP', () => {
+  assert.deepEqual(donationSync(10, 500), { xp: 0, cursor: 10 });
+});
+
+test('donationSync: invalid input returns null', () => {
+  assert.equal(donationSync(undefined, 500), null);
+  assert.equal(donationSync('abc', 500), null);
+  assert.equal(donationSync(-5, 500), null);
 });

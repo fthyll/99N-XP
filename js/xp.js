@@ -304,11 +304,14 @@ export function validateState(obj, today) {
   const okSnap = (h) => h && typeof h === 'object'
     && Number.isFinite(Number(h.level)) && Number.isFinite(Number(h.xp)) && Number.isFinite(Number(h.delta));
   const history = Array.isArray(obj.history) ? obj.history.filter(okSnap).slice(-HISTORY_CAP) : [];
+  const donationCursor = obj.donationCursor !== null && obj.donationCursor !== undefined
+    && Number.isFinite(Number(obj.donationCursor)) && Number(obj.donationCursor) >= 0
+    ? Math.floor(Number(obj.donationCursor)) : null;
   return derive({ version: 1,
     name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'VEYx99N',
     tag: typeof obj.tag === 'string' && obj.tag.trim() ? obj.tag.trim() : '#9090VYJLJ',
     level, xp: 0, target, start: { level: startLevel, since }, deadline, log, history, milestones,
-    manualLevel: startLevel, computedFrom: 'manual' });
+    donationCursor, manualLevel: startLevel, computedFrom: 'manual' });
 }
 
 export const migrate = (obj, today) => validateState(obj, today);
@@ -317,5 +320,24 @@ export function defaultState(today) {
   const t = dayNum(today) !== null ? today : todayLocal();
   return { version: 1, name: 'VEYx99N', tag: '#9090VYJLJ', level: 308, manualLevel: 308, xp: 0, target: 400,
     start: { level: 308, since: t }, deadline: dateStr(dayNum(t) + 30), log: {}, history: [], milestones: [],
-    computedFrom: 'manual' };
+    donationCursor: null, computedFrom: 'manual' };
+}
+
+// ---------- donation → XP rule (auto) ----------
+// Setiap 72 donasi (troop/keluar) yang bertambah di API = +80 XP ke log hari ini.
+// cursor menyimpan donasi yang sudah dikonversi (sisa <72 dibawa ke pantauan berikutnya).
+export const DONATION_STEP = 72;
+export const DONATION_XP = 80;
+
+export function donationSync(donations, cursor, step = DONATION_STEP, perXP = DONATION_XP) {
+  const d = Math.floor(Number(donations));
+  if (!Number.isFinite(d) || d < 0) return null;
+  const st = Math.max(1, Math.floor(Number(step)) || DONATION_STEP);
+  const px = Math.max(0, Math.floor(Number(perXP)) || 0);
+  const c = cursor == null ? NaN : Math.floor(Number(cursor));
+  if (!Number.isFinite(c) || c < 0) return { xp: 0, cursor: d };   // first sight: baseline
+  if (d < c) return { xp: 0, cursor: d };                          // seasonal reset
+  const units = Math.floor((d - c) / st);
+  if (units <= 0) return { xp: 0, cursor: c };
+  return { xp: units * px, cursor: c + units * st };
 }

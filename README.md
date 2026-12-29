@@ -1,6 +1,6 @@
 # 99N XP — VEYx99N
 
-Single-player Clash of Clans **XP tracker** for **VEYx99N (#9090VYJLJ)** — leader of 99N (#2J0YP2LQL), Town Hall 18, level **309**, goal level **400** in 30 days.
+Single-player Clash of Clans **XP tracker** for **VEYx99N (#9090VYJLJ)** — leader of 99N (#2J0YP2LQL), Town Hall 18, level **312**, goal level **400** in 30 days.
 
 Static site (GitHub Pages), no backend, no build step. Visual language mirrors the [99N clan dashboard](https://fthyll.github.io/99N/): War Room palette (night/day), Clash font, wood topbar + tab row, parchment panels, gold accents.
 
@@ -88,7 +88,8 @@ assets/                    Clash font, XP badge, clan badge, item icons, Chart.j
 
 ## Limitations & known gaps (frontend)
 
-- No per-level progress bar in the hero: the CoC API does not expose XP, so the bar was removed; the legend still shows `Level L → L+1 · N%`.
+- The hero progress bar shows XP logged into the tracker (the CoC API does not expose XP), so it stays at 0% until XP is logged or synced from D1; the legend shows `Level L → L+1 · N%`.
+- Donation rule: every +72 live-API donations adds 80 XP to today's log. The baseline (`donationCursor`) is set the first time donations are seen, so donations earned before that are not converted; a season reset (donations drop) just re-baselines.
 - Live `expLevel` only advances milestones up to `target`; a live level above the target is ignored until the target is raised in Pengaturan.
 - When the live API is unreachable, the Snapshot card falls back to `data/player.json` (cron every 3 hours) and is labelled `Snapshot cadangan (cron 3 jam)`.
 - Cloud push is conflict-aware (`If-Match: <rev>`); a `409` shows `Versi lain yang lebih baru di awan` + `Tarik ulang`. The keepalive PUT on unload is best-effort and skipped while a conflict is unresolved.
