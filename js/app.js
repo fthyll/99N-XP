@@ -278,9 +278,11 @@ async function syncData(silent = false) {
       || next?.player?.expLevel !== prevLevel;
     live = next;
     liveFailed = false;
+    const levelled = applyLiveLevel();
     paintFreshness();
     render();
-    if (!silent) {
+    if (levelled) toast({ text: `Level live ${state.level} — tersinkron otomatis`, tone: 'good' });
+    else if (!silent) {
       if (changed) toast({ text: 'Data dimuat ulang · snapshot terbaru', tone: 'good' });
       else toast({ text: 'Data tidak berubah', tone: 'info' });
     }
@@ -301,6 +303,7 @@ async function retryLive() {
   try {
     live = await fetchPlayer(true);
     liveFailed = false;
+    applyLiveLevel();
     toast({ text: 'Snapshot pemain dimuat.', tone: 'good' });
   } catch {
     liveFailed = true;
@@ -321,6 +324,18 @@ function syncToLive() {
   commit(markLevel(state, lvl, true));
   if (state.level > before) toast({ text: `Naik ke level ${state.level}!`, tone: 'good' });
   else toast({ text: 'Level sudah sama.', tone: 'info' });
+}
+
+// Hero level follows the live API: whenever the snapshot's expLevel is ahead of
+// the tracker state, advance the milestone automatically (log untouched).
+function applyLiveLevel() {
+  const lvl = Math.floor(Number(live?.player?.expLevel));
+  if (!Number.isFinite(lvl) || lvl <= state.level || lvl > state.target) return false;
+  const before = state.level;
+  state = markLevel(state, lvl, true);
+  if (state.level <= before) return false;
+  persist();
+  return true;
 }
 
 // ---------- stats ----------
@@ -1033,6 +1048,7 @@ async function init() {
     } catch { /* offline: keep local */ }
   }
 
+  applyLiveLevel();
   applyRoute();
   render();
   paintFreshness();
