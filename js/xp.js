@@ -341,3 +341,38 @@ export function donationSync(donations, cursor, step = DONATION_STEP, perXP = DO
   if (units <= 0) return { xp: 0, cursor: c };
   return { xp: units * px, cursor: c + units * st };
 }
+
+
+// ---------- tanggal → target level ----------
+// Sebar sisa level secara linear dari startDate ke deadline, lalu konversi XP
+// kumulatif rencana itu ke level. dipakai untuk "target per tanggal".
+export function levelAtTotalXP(total) {
+  return levelAtTotal(total);
+}
+
+export function targetByDate(state, dateStr, today) {
+  const s = state || {};
+  const level = clampLevel(s.level ?? 1);
+  const target = clampLevel(s.target ?? MAX_LEVEL);
+  const deadline = dayNum(s.deadline) !== null ? s.deadline : (today || todayLocal());
+  const since = dayNum(s.start?.since) !== null ? s.start.since : (today || todayLocal());
+  const day = dayNum(dateStr) !== null ? dateStr : (today || todayLocal());
+  const startDay = dayNum(since);
+  const endDay = Math.max(startDay + 1, dayNum(deadline));
+  const d = Math.max(startDay, Math.min(endDay, dayNum(day)));
+  const planTotal = totalXP(target) - totalXP(level);
+  const elapsed = Math.max(0, Math.min(endDay - startDay, d - startDay));
+  const planXP = planTotal * (elapsed / (endDay - startDay));
+  const at = levelAtTotal(totalXP(level) + planXP);
+  const currentXP = Math.max(0, Math.floor(Number(s.xp) || 0));
+  const daysLeft = Math.max(0, endDay - dayNum(today || todayLocal()));
+  const remaining = Math.max(0, totalXP(target) - totalXP(level) - currentXP);
+  return {
+    date: day,
+    level: at.level,
+    xp: Math.round(at.xp),
+    planXP: Math.round(planXP),
+    perDay: daysLeft > 0 ? Math.ceil(remaining / daysLeft) : remaining,
+    daysLeft,
+  };
+}

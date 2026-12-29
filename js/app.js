@@ -2,7 +2,7 @@
 // XP math lives in js/xp.js; this module only renders state + wires events.
 // All dynamic DOM goes through el()/textContent — never innerHTML.
 import {
-  xpNext, totalXP, addXP, undo, setLogEntry, markLevel, pace, donationXP, validateState, defaultState, donationSync,
+  xpNext, totalXP, addXP, undo, setLogEntry, markLevel, pace, donationXP, validateState, defaultState, donationSync, targetByDate,
 } from './xp.js';
 import { freshness } from './freshness.js';
 import { createToaster } from './toast.js';
@@ -784,6 +784,22 @@ function renderTodo() {
       el('span', { class: 'xp-todo-meta', text: `butuh ${nf(xpNext(L - 1))} XP` })));
   }
   list.append(frag);
+  renderTargetDate();
+}
+
+function renderTargetDate() {
+  const input = byId('targetDate');
+  const out = byId('targetDateOut');
+  if (!input || !out) return;
+  const today = todayLocal();
+  input.min = state.start?.since || today;
+  input.max = state.deadline;
+  if (!input.value) input.value = today;
+  const info = targetByDate(state, input.value, today);
+  const dateLabel = dateFmt(info.date);
+  out.textContent = `Per ${dateLabel}: target Level ${info.level}${info.level < 500 ? ` (+${nf(info.xp)} XP menuju ${info.level + 1})` : ''}`
+    + ` · rencana ${nf(Math.round(info.planXP))} XP kumulatif`
+    + ` · ${info.daysLeft} hari tersisa → ${nf(info.perDay)} XP/hari (dari level ${state.level})`;
 }
 
 // ---------- Sumber XP ----------
@@ -1077,6 +1093,7 @@ function bindStaticEvents() {
   calcForm?.addEventListener('reset', () => setTimeout(() => renderCalc(currentPace()), 0));
   byId('calcLogBtn')?.addEventListener('click', logDonation);
 
+  byId('targetDate')?.addEventListener('input', renderTargetDate);
   byId('settingsForm')?.addEventListener('submit', applySettings);
   byId('settingsForm')?.addEventListener('input', (e) => {
     if (e.target?.dataset) e.target.dataset.dirty = '1';

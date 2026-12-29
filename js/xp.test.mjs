@@ -5,6 +5,7 @@ import {
   addXP, undo, setLogEntry, markLevel, donationXP, sourceBreakdown,
   validateState, migrate, defaultState,
   donationSync, DONATION_STEP, DONATION_XP,
+  targetByDate, levelAtTotalXP,
 } from './xp.js';
 
 const DAY = 86400000;
@@ -509,4 +510,44 @@ test('donationSync: invalid input returns null', () => {
   assert.equal(donationSync(undefined, 500), null);
   assert.equal(donationSync('abc', 500), null);
   assert.equal(donationSync(-5, 500), null);
+});
+
+
+// ---------- target per tanggal ----------
+
+const planState = () => ({
+  version: 1, level: 308, xp: 0, target: 400, start: { level: 308, since: '2026-12-30' },
+  deadline: '2027-01-29', log: {}, milestones: [], history: [], donationCursor: null, manualLevel: 308,
+});
+
+test('levelAtTotalXP inverts totalXP for every level', () => {
+  for (const L of [1, 2, 87, 200, 201, 242, 299, 300, 308, 312, 370, 400, 499]) {
+    const at = levelAtTotalXP(totalXP(L));
+    assert.equal(at.level, L, `level ${L}`);
+    assert.equal(at.xp, 0);
+  }
+});
+
+test('targetByDate: start day = level now, deadline = target', () => {
+  const s = planState();
+  const a = targetByDate(s, '2026-12-30', '2026-12-30');
+  assert.equal(a.level, 308);
+  const b = targetByDate(s, '2027-01-29', '2026-12-30');
+  assert.equal(b.level, 400);
+  assert.equal(b.planXP, totalXP(400) - totalXP(308));
+  assert.equal(b.daysLeft, 30);
+  assert.equal(b.perDay, Math.ceil((totalXP(400) - totalXP(308)) / 30));
+});
+
+test('targetByDate: linear in between, clamped, and xp-aware', () => {
+  const s = planState();
+  const mid = targetByDate(s, '2027-01-14', '2026-12-30');   // 15 of 30 days
+  assert.ok(mid.level > 308 && mid.level < 400);
+  const planHalf = (totalXP(400) - totalXP(308)) / 2;
+  assert.ok(Math.abs(mid.planXP - planHalf) <= 1);
+  assert.equal(targetByDate(s, '2026-01-01', '2026-12-30').level, 308);   // before start -> clamp
+  assert.equal(targetByDate(s, '2028-01-01', '2026-12-30').level, 400);   // after deadline -> clamp
+  const withXp = targetByDate({ ...s, level: 312, xp: 59247 }, '2026-12-30', '2026-12-30');
+  assert.equal(withXp.level, 312);
+  assert.ok(withXp.perDay < targetByDate(s, '2026-12-30', '2026-12-30').perDay, 'more XP -> smaller quota');
 });
