@@ -809,9 +809,8 @@ function renderCalendar() {
       if (budget >= need) { budget -= need; level += 1; xp = 0; } else { xp += budget; budget = 0; }
     }
     rows[d] = level;
-    if (d % 5 !== 0 && d !== days) continue;
     const date = new Date(base + d * 86400000).toISOString().slice(0, 10);
-    const window = 5;
+    const window = 1;
     const gained = rows[d] - (rows[Math.max(0, d - window)] ?? rows[0]);
     const rate = gained / Math.min(window, d);
     tbody.append(el('tr', {},
