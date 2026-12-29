@@ -7,7 +7,11 @@ import {
 import { freshness } from './freshness.js';
 import { createToaster } from './toast.js';
 import { osTheme, readTheme, saveTheme } from './theme.js';
-import { STORAGE_KEY, loadState, saveState, writeSavedAt } from './store.js';
+import { STORAGE_KEY, SAVED_AT_KEY, loadState, saveState, writeSavedAt } from './store.js';
+import {
+  API_BASE, CLOUD_STATE_URL, CLOUD_PLAYER_URL,
+  readCloudToken, writeCloudToken, fetchCloudPlayer, pullCloudState, pushCloudState,
+} from './store.js';
 import { buildSeries, drawPaceChart, destroyPaceChart, fmtDateKey } from './charts.js';
 
 const VIEWS = ['overview', 'log', 'todo', 'sources', 'settings'];
@@ -40,6 +44,10 @@ let routedHash = null;
 let toaster = null;
 let saveWarned = false;
 let freshTimer = null;
+let cloudPushTimer = null;
+let cloudInfo = { rev: 0, updatedAt: null };
+let cloudWarned = false;
+let livePoll = null;
 
 // ---------- tiny DOM helpers ----------
 
@@ -130,7 +138,89 @@ function persist() {
     saveWarned = true;
     toast({ text: 'Gagal menyimpan ke localStorage — data hanya bertahan selama tab terbuka.', tone: 'error' });
   }
+  scheduleCloudPush();
   return ok;
+}
+
+// ---------- cloud sync (D1 via vey99n-xp worker; optional token) ----------
+
+function cloudStatusText() {
+  if (!readCloudToken()) return `Belum aktif — data hanya di browser ini. API: ${API_BASE}`;
+  if (!cloudInfo.updatedAt) return `Token tersimpan · belum ada data di awan · API: ${API_BASE}`;
+  return `Tersinkron · rev ${cloudInfo.rev} · ${wibFmtStr(cloudInfo.updatedAt)} · API: ${API_BASE}`;
+}
+
+function paintCloud() {
+  setText('cloudStatus', cloudStatusText());
+  const input = byId('cloudTokenInput');
+  if (input && document.activeElement !== input && !input.value) input.placeholder = readCloudToken() ? '•••• token tersimpan (isi untuk ganti)' : 'tempel token sinkron…';
+  const on = Boolean(readCloudToken());
+  for (const id of ['cloudPullBtn', 'cloudPushBtn']) {
+    const b = byId(id);
+    if (b) b.disabled = !on;
+  }
+}
+
+function scheduleCloudPush() {
+  if (!readCloudToken()) return;
+  clearTimeout(cloudPushTimer);
+  cloudPushTimer = setTimeout(() => { flushCloudPush(true); }, 1200);
+}
+
+async function flushCloudPush(silent = false) {
+  const token = readCloudToken();
+  if (!token) { if (!silent) toast({ text: 'Isi token sinkron dulu di Pengaturan.', tone: 'error' }); return false; }
+  clearTimeout(cloudPushTimer);
+  try {
+    const res = await pushCloudState(state, token);
+    cloudInfo = { rev: Number(res.rev) || cloudInfo.rev, updatedAt: res.updatedAt || new Date().toISOString() };
+    cloudWarned = false;
+    paintCloud();
+    if (!silent) toast({ text: `Tersinkron ke awan · rev ${cloudInfo.rev}`, tone: 'good' });
+    return true;
+  } catch (err) {
+    paintCloud();
+    if (err?.status === 401) {
+      toast({ text: 'Token sinkron ditolak (401). Periksa token di Pengaturan.', tone: 'error' });
+      cloudWarned = true;
+      return false;
+    }
+    if (!silent || !cloudWarned) {
+      cloudWarned = true;
+      toast({
+        text: 'Gagal sinkron ke awan. Data tetap tersimpan lokal.',
+        tone: 'error',
+        action: { label: 'Coba lagi', onClick: () => { flushCloudPush(false); } },
+      });
+    }
+    return false;
+  }
+}
+
+async function pullCloud(announce = true) {
+  try {
+    const cloud = await pullCloudState();
+    cloudInfo = { rev: Number(cloud.rev) || 0, updatedAt: cloud.updatedAt || null };
+    const remote = cloud.state ? validateState(cloud.state, todayLocal()) : null;
+    paintCloud();
+    if (remote) {
+      editingDate = null;
+      pendingDelete = null;
+      state = remote;
+      lastSavedAt = cloud.updatedAt || lastSavedAt;
+      saveState(state);
+      writeSavedAt(lastSavedAt);
+      render();
+      if (announce) toast({ text: `Data awan ditarik · rev ${cloudInfo.rev}`, tone: 'good' });
+      return true;
+    }
+    if (announce) toast({ text: 'Awan belum berisi data — kirim data lokal dulu.', tone: 'info' });
+    return false;
+  } catch {
+    paintCloud();
+    if (announce) toast({ text: 'Gagal menarik data awan.', tone: 'error' });
+    return false;
+  }
 }
 
 function commit(next) {
@@ -142,6 +232,11 @@ function commit(next) {
 // ---------- live snapshot (data/player.json; the worker API has no CORS) ----------
 
 async function fetchPlayer(bust) {
+  // 1) live: worker redirect -> 99N live worker (CORS allowed for this site)
+  try {
+    return await fetchCloudPlayer();
+  } catch { /* fall through to the committed snapshot */ }
+  // 2) static fallback: data/player.json (cron-committed snapshot)
   const url = `data/player.json${bust ? `?t=${Date.now()}` : ''}`;
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -169,27 +264,34 @@ function paintFreshness() {
   el.title = iso ? `Snapshot terakhir: ${wibFmtStr(iso)}` : 'Snapshot pemain belum tersedia';
 }
 
-async function syncData() {
+async function syncData(silent = false) {
   const btn = document.querySelector('.sync-btn');
-  if (btn) { btn.classList.add('syncing'); btn.disabled = true; }
-  const prevAt = live?.fetchedAt || null;
+  if (btn && !silent) { btn.classList.add('syncing'); btn.disabled = true; }
+  const prevLevel = live?.player?.expLevel ?? null;
+  const prevMs = live?.fetchedAt ? new Date(live.fetchedAt).getTime() : NaN;
   try {
     const next = await fetchPlayer(true);
-    const prevMs = prevAt ? new Date(prevAt).getTime() : NaN;
     const nextMs = next.fetchedAt ? new Date(next.fetchedAt).getTime() : NaN;
-    const changed = !Number.isFinite(prevMs) || (Number.isFinite(nextMs) && nextMs > prevMs);
+    const changed = !Number.isFinite(prevMs)
+      || (Number.isFinite(nextMs) && nextMs - prevMs > 1000)
+      || next?.live === true
+      || next?.player?.expLevel !== prevLevel;
     live = next;
     liveFailed = false;
     paintFreshness();
     render();
-    if (changed) toast({ text: 'Data dimuat ulang · snapshot terbaru', tone: 'good' });
-    else toast({ text: 'Data tidak berubah', tone: 'info' });
+    if (!silent) {
+      if (changed) toast({ text: 'Data dimuat ulang · snapshot terbaru', tone: 'good' });
+      else toast({ text: 'Data tidak berubah', tone: 'info' });
+    }
   } catch {
-    toast({
-      text: 'Gagal memuat data terbaru. Coba lagi.',
-      tone: 'error',
-      action: { label: 'Coba lagi', onClick: () => { syncData(); } },
-    });
+    if (!silent) {
+      toast({
+        text: 'Gagal memuat data terbaru. Coba lagi.',
+        tone: 'error',
+        action: { label: 'Coba lagi', onClick: () => { syncData(); } },
+      });
+    }
   } finally {
     if (btn) { btn.classList.remove('syncing'); btn.disabled = false; }
   }
@@ -668,6 +770,7 @@ function renderSettings(today, force = false) {
   }
   setText('storageKeyText', STORAGE_KEY);
   setText('savedAtText', lastSavedAt ? wibFmtStr(lastSavedAt) : '—');
+  paintCloud();
 }
 
 function applySettings(e) {
@@ -898,6 +1001,36 @@ function bindStaticEvents() {
 
   byId('settingsForm')?.addEventListener('submit', applySettings);
   byId('resetBtn')?.addEventListener('click', resetAll);
+
+  byId('cloudSaveBtn')?.addEventListener('click', async () => {
+    const input = byId('cloudTokenInput');
+    const token = String(input?.value || '').trim();
+    if (!token) {
+      if (!readCloudToken()) { toast({ text: 'Tempel token sinkron dulu.', tone: 'error' }); return; }
+      writeCloudToken('');
+      cloudInfo = { rev: 0, updatedAt: null };
+      paintCloud();
+      toast({ text: 'Token sinkron dihapus — kembali ke penyimpanan lokal.', tone: 'info' });
+      return;
+    }
+    writeCloudToken(token);
+    if (input) { input.value = ''; input.placeholder = '•••• token tersimpan (isi untuk ganti)'; }
+    // Validate the token by pushing the current local state, then pull if the cloud is newer.
+    const pushed = await flushCloudPush(true);
+    if (pushed) {
+      const cloud = await pullCloudState().catch(() => null);
+      if (cloud) {
+        cloudInfo = { rev: Number(cloud.rev) || cloudInfo.rev, updatedAt: cloud.updatedAt || cloudInfo.updatedAt };
+        paintCloud();
+      }
+      toast({ text: `Token tersimpan · sinkron aktif (rev ${cloudInfo.rev})`, tone: 'good' });
+    } else {
+      writeCloudToken('');
+      paintCloud();
+    }
+  });
+  byId('cloudPullBtn')?.addEventListener('click', () => { pullCloud(true); });
+  byId('cloudPushBtn')?.addEventListener('click', () => { flushCloudPush(false); });
 }
 
 // ---------- boot ----------
@@ -919,19 +1052,39 @@ async function init() {
     liveFailed = true;
   }
 
-  // Fresh state: lift the default level (308) to the live expLevel (309).
+  // Fresh state: lift the default level to the live expLevel.
   if (loaded.fresh) {
     const liveLevel = Math.floor(Number(live?.player?.expLevel));
     if (Number.isFinite(liveLevel) && liveLevel > state.level && liveLevel <= state.target) {
       state = markLevel(state, liveLevel, true);
     }
-    persist();
+    if (!readCloudToken()) persist();
+  }
+
+  // Cloud state: when a token is saved, the newer of cloud/local wins.
+  if (readCloudToken()) {
+    try {
+      const cloud = await pullCloudState();
+      cloudInfo = { rev: Number(cloud.rev) || 0, updatedAt: cloud.updatedAt || null };
+      const remote = cloud.state ? validateState(cloud.state, today) : null;
+      const cloudMs = cloud.updatedAt ? Date.parse(cloud.updatedAt) : 0;
+      const localMs = lastSavedAt ? Date.parse(lastSavedAt) : 0;
+      if (remote && (loaded.fresh || cloudMs > localMs)) {
+        state = remote;
+        lastSavedAt = cloud.updatedAt || lastSavedAt;
+        saveState(state);
+        writeSavedAt(lastSavedAt);
+      } else if (!loaded.fresh) {
+        scheduleCloudPush();
+      }
+    } catch { /* offline: keep local */ }
   }
 
   applyRoute();
   render();
   paintFreshness();
   freshTimer ||= setInterval(paintFreshness, 60000);
+  livePoll ||= setInterval(() => { if (document.visibilityState === 'visible') syncData(true); }, 300000);
 }
 
 window.syncData = syncData;

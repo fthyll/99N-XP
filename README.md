@@ -4,7 +4,7 @@ Single-player Clash of Clans **XP tracker** for **VEYx99N (#9090VYJLJ)** — lea
 
 Static site (GitHub Pages), no backend, no build step. Visual language mirrors the [99N clan dashboard](https://fthyll.github.io/99N/): War Room palette (night/day), Clash font, wood topbar + tab row, parchment panels, gold accents.
 
-Live: https://fthyll.github.io/99N-XP/
+Live: **https://vey99n-xp.m-fatihyumna20.workers.dev/** (Cloudflare Worker — dinamis) · mirror statis: https://fthyll.github.io/99N-XP/
 
 ## What it does
 
@@ -30,7 +30,31 @@ worker API (/api/player/#9090VYJLJ)
         └─ data/player_history.json  one entry per day (expLevel, trophies, warStars, …)
 ```
 
-The worker sends no `Access-Control-Allow-Origin`, so the browser cannot call it directly; the workflow commits snapshots server-side. XP progress per level is **not** exposed by the Clash of Clans API — the tracker stores the daily XP log in `localStorage` (key `vey99n-xp-v1`) with export/import backup. Live `expLevel` can be synced into the tracker with one click.
+XP progress per level is **not** exposed by the Clash of Clans API — the tracker keeps the daily XP log in `localStorage` (key `vey99n-xp-v1`) with export/import backup. Live `expLevel` can be synced into the tracker with one click.
+
+## Dynamic deploy (Cloudflare Worker `vey99n-xp`)
+
+`worker/` serves the static site **and** the API from one origin:
+
+| Endpoint | What |
+|---|---|
+| `GET /` | the static XP tracker (Workers Static Assets, repo root; `.assetsignore` hides scripts/tests/worker) |
+| `GET /api/player` | 302 → `https://ninety9n-live.m-fatihyumna20.workers.dev/api/player/%239090VYJLJ` (browser follows; that worker allows this site's origins via CORS). Worker-to-worker fetch is blocked by Cloudflare (error 1042), hence the redirect |
+| `GET /api/xp-state` | `{ state, rev, updatedAt }` from D1 `vey99n-xp-state` (table `xp_state`, one row `vey99n`) |
+| `PUT /api/xp-state` | upsert state — needs `Authorization: Bearer <XP_TOKEN>` (worker secret) |
+| `GET /api/health` | `{ ok, worker, db }` |
+
+Frontend: on load it fetches the live player via `/api/player` (fallback `data/player.json`) and re-polls it every 5 minutes while the tab is visible. With the sync token saved in Pengaturan (`localStorage` key `vey99n-xp-token`), every change is pushed to D1 (debounced) and a fresh device pulls the newer state on load. Without a token everything still works locally.
+
+Deploy (from `worker/`):
+
+```bash
+node <wrangler> d1 migrations apply vey99n-xp-state --remote --config ./wrangler.toml
+printf '%s' "$XP_TOKEN" | node <wrangler> secret put XP_TOKEN --config ./wrangler.toml
+node <wrangler> deploy --config ./wrangler.toml
+```
+
+Static fallback: GitHub Pages (push to `main` → `pages.yml`).
 
 ## Local
 
@@ -50,6 +74,7 @@ js/xp.js                   formulas, pace, projection, state reducer (pure)
 js/app.js / store.js       UI + localStorage state
 js/charts.js               Chart.js pace chart
 js/theme.js toast.js freshness.js   helpers from 99N
+worker/                     Cloudflare Worker: assets + /api/player (302) + /api/xp-state (D1)
 data/player.json player_history.json
 scripts/fetch_player.py    snapshot fetcher (stdlib only)
 .github/workflows/update_player.yml

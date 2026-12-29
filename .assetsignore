@@ -1,0 +1,7 @@
+.git
+.github
+worker
+scripts
+DESIGN.md
+README.md
+js/*.test.mjs

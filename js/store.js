@@ -35,3 +35,63 @@ export function saveState(state) {
     return true;
   } catch { return false; }
 }
+
+// ---------- cloud sync (vey99n-xp Worker: assets + /api/xp-state on D1) ----------
+// The site works fully offline (localStorage). When a cloud token is saved,
+// every persist() is pushed to D1 and a fresh device can pull it back.
+
+export const API_BASE = 'https://vey99n-xp.m-fatihyumna20.workers.dev';
+export const CLOUD_STATE_URL = `${API_BASE}/api/xp-state`;
+// 302 -> ninety9n-live worker (CORS allowed for this site's origins there).
+export const CLOUD_PLAYER_URL = `${API_BASE}/api/player`;
+export const CLOUD_TOKEN_KEY = 'vey99n-xp-token';
+
+export function readCloudToken() {
+  try { return localStorage.getItem(CLOUD_TOKEN_KEY) || ''; } catch { return ''; }
+}
+
+export function writeCloudToken(token) {
+  try {
+    const t = String(token || '').trim();
+    if (t) localStorage.setItem(CLOUD_TOKEN_KEY, t);
+    else localStorage.removeItem(CLOUD_TOKEN_KEY);
+    return true;
+  } catch { return false; }
+}
+
+/** Live player via the worker redirect -> raw CoC player object; wrapped like data/player.json. */
+export async function fetchCloudPlayer() {
+  const res = await fetch(CLOUD_PLAYER_URL, { cache: 'no-store', redirect: 'follow' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const body = await res.json();
+  if (body && body.player && typeof body.player === 'object') return body;
+  if (body && typeof body === 'object' && body.tag) {
+    return { fetchedAt: new Date().toISOString(), source: CLOUD_PLAYER_URL, live: true, player: body };
+  }
+  throw new Error('Payload tidak valid');
+}
+
+/** { state, rev, updatedAt } from D1 (state null when never saved). */
+export async function pullCloudState() {
+  const res = await fetch(CLOUD_STATE_URL, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+/** Push state with the bearer token; throws Error with .status on failure. */
+export async function pushCloudState(state, token) {
+  if (!token) throw new Error('Token sinkron belum diisi');
+  const res = await fetch(CLOUD_STATE_URL, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ state }),
+  });
+  let body = {};
+  try { body = await res.json(); } catch { /* ignore */ }
+  if (!res.ok) {
+    const err = new Error(body?.error || `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}

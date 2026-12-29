@@ -1,0 +1,27 @@
+# vey99n-xp — Cloudflare Worker serving the static XP tracker + a small JSON API.
+# Run from worker/:  node <wrangler> deploy --config ./wrangler.toml
+name = "vey99n-xp"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+# Static site = repo root (index.html, css/, js/, assets/, data/). .gitignore-style
+# exclusions live in the repo-root .assetsignore.
+[assets]
+directory = ".."
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# XP tracker state stored in D1 (single row, id = "vey99n").
+[[d1_databases]]
+binding = "DB"
+database_name = "vey99n-xp-state"
+database_id = "45cb6beb-8788-4297-b190-0f8ea14c5224"
+migrations_dir = "migrations"
+
+[vars]
+PLAYER_TAG = "#9090VYJLJ"
+UPSTREAM = "https://ninety9n-live.m-fatihyumna20.workers.dev"
+
+# Secrets (wrangler secret put --config ./wrangler.toml):
+#   XP_TOKEN — bearer token required to PUT /api/xp-state

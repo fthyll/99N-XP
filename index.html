@@ -324,18 +324,35 @@
             </form>
           </div>
           <div class="panel p-3 md:p-6">
+            <div class="panel-head"><h2>Sinkron Awan (Cloudflare D1)</h2></div>
+            <form id="cloudForm" class="xp-form" novalidate>
+              <div class="xp-form-row">
+                <label>Token sinkron (rahasia)
+                  <input class="control-base" id="cloudTokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="tempel token sinkron…">
+                </label>
+              </div>
+              <div class="xp-form-actions">
+                <button type="button" id="cloudSaveBtn" class="xp-btn-primary">Simpan token</button>
+                <button type="button" id="cloudPullBtn" class="btn-reset">Tarik dari awan</button>
+                <button type="button" id="cloudPushBtn" class="btn-reset">Kirim ke awan</button>
+              </div>
+            </form>
+            <p id="cloudStatus" class="xp-form-hint mt-3" role="status" aria-live="polite">—</p>
+            <p class="xp-form-hint mt-2">Dengan token tersimpan, setiap perubahan log/target otomatis dikirim ke D1 dan perangkat lain menariknya saat membuka situs. Tanpa token, data tetap di localStorage browser ini. Kosongkan token lalu Simpan untuk mematikan sinkron.</p>
+          </div>
+          <div class="panel p-3 md:p-6">
             <div class="panel-head"><h2>Backup &amp; Penyimpanan</h2></div>
             <div class="xp-form-actions">
               <button type="button" class="btn-reset" data-action="export">Ekspor JSON</button>
               <button type="button" class="btn-reset" data-action="import">Impor JSON</button>
             </div>
-            <p class="xp-form-hint mt-3">Data hanya tersimpan di browser ini (localStorage). Ekspor cadangan JSON sebelum mengganti perangkat atau membersihkan data situs.</p>
+            <p class="xp-form-hint mt-3">Data tersimpan di browser ini (localStorage) dan di awan bila token sinkron aktif. Ekspor cadangan JSON sebelum mengganti perangkat atau membersihkan data situs.</p>
             <p class="xp-form-hint mt-2">Kunci penyimpanan: <code id="storageKeyText">vey99n-xp-v1</code> · Terakhir disimpan: <span id="savedAtText">—</span></p>
           </div>
           <div class="panel p-3 md:p-6">
             <div class="panel-head"><h2>Tema &amp; Sumber Data</h2></div>
             <p class="xp-form-hint">Tema siang/malam diatur lewat tombol di kanan atas; pilihan disimpan di localStorage <code>coc-theme</code>. Selama belum memilih, tema mengikuti preferensi sistem.</p>
-            <p class="xp-form-hint mt-2">Sumber data: <a href="https://ninety9n-live.m-fatihyumna20.workers.dev/api/player/%239090VYJLJ" target="_blank" rel="noopener noreferrer">worker API 99N</a> (snapshot <code>data/player.json</code>, cron 3 jam) dan <a href="https://clashofclans.fandom.com/wiki/Experience" target="_blank" rel="noopener noreferrer">Fandom — Experience</a> (tabel XP).</p>
+            <p class="xp-form-hint mt-2">Sumber data: <a href="https://vey99n-xp.m-fatihyumna20.workers.dev/api/player" target="_blank" rel="noopener noreferrer">API live</a> → <a href="https://ninety9n-live.m-fatihyumna20.workers.dev/api/player/%239090VYJLJ" target="_blank" rel="noopener noreferrer">worker 99N</a> (fallback snapshot <code>data/player.json</code>) dan <a href="https://clashofclans.fandom.com/wiki/Experience" target="_blank" rel="noopener noreferrer">Fandom — Experience</a> (tabel XP).</p>
           </div>
         </section>
 
