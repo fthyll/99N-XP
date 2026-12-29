@@ -42,8 +42,11 @@ export function saveState(state) {
 
 export const API_BASE = 'https://vey99n-xp.m-fatihyumna20.workers.dev';
 export const CLOUD_STATE_URL = `${API_BASE}/api/xp-state`;
-// 302 -> ninety9n-live worker (CORS allowed for this site's origins there).
-export const CLOUD_PLAYER_URL = `${API_BASE}/api/player`;
+// Live CoC player straight from the 99N worker (it allows this site's origins:
+// fthyll.github.io, the vey99n-xp worker origin and local dev). Going through
+// the vey99n-xp redirect instead breaks on cross-site redirects, where Chrome
+// sends Origin: null — so the browser calls the upstream URL directly.
+export const CLOUD_PLAYER_URL = 'https://ninety9n-live.m-fatihyumna20.workers.dev/api/player/%239090VYJLJ';
 export const CLOUD_TOKEN_KEY = 'vey99n-xp-token';
 
 export function readCloudToken() {
