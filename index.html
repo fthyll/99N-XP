@@ -239,12 +239,20 @@
               <p id="targetDateOut" class="xp-form-hint" role="status" aria-live="polite">Pilih tanggal untuk melihat target level.</p>
             </div>
             <div class="panel-head mt-4"><h2>Kalender Level</h2><span id="calendarNote" class="xp-form-hint"></span></div>
-            <div class="mt-3" style="max-height:46vh;overflow-y:auto">
-              <table class="xp-log">
-                <caption class="xp-form-hint">Level/hari tidak rata: biaya naik 1.000 XP per level, jadi 1 hari kuota menutup makin sedikit level. Target mengikuti pace (sisa XP ÷ hari tersisa).</caption>
-                <thead><tr><th>Hari</th><th>Tanggal</th><th>Target Level</th><th>Level/hari</th><th>XP/hari</th></tr></thead>
-                <tbody id="calendarRows"></tbody>
-              </table>
+            <div id="levelCalendar" class="cal-wrap">
+              <div class="cal-head">
+                <button type="button" id="calPrev" class="cal-nav" aria-label="Bulan sebelumnya">◂</button>
+                <h3 id="calTitle" class="cal-title">Kalender</h3>
+                <button type="button" id="calNext" class="cal-nav" aria-label="Bulan berikutnya">▸</button>
+              </div>
+              <div id="calGrid" class="cal-grid" role="grid" aria-labelledby="calTitle">
+                <span class="cal-dayname" aria-hidden="true">Sen</span><span class="cal-dayname" aria-hidden="true">Sel</span><span class="cal-dayname" aria-hidden="true">Rab</span><span class="cal-dayname" aria-hidden="true">Kam</span><span class="cal-dayname" aria-hidden="true">Jum</span><span class="cal-dayname" aria-hidden="true">Sab</span><span class="cal-dayname" aria-hidden="true">Min</span>
+                <div id="calCells" class="cal-cells"></div>
+              </div>
+              <div class="cal-legend">
+                <span class="xp-chip ok">Tercapai</span><span class="xp-chip warn">Rencana</span><span class="xp-chip bad">Lewat rencana</span><span class="xp-chip">Luar periode</span>
+              </div>
+              <p class="xp-form-hint">Level per hari mengikuti pace (sisa XP ÷ hari tersisa); biaya naik 1.000 XP per level sehingga level/hari menurun. Klik tanggal untuk melihat detail di kolom Target per tanggal.</p>
             </div>
             <p class="xp-form-hint mt-3">Centang level yang sudah tercapai. Level yang didapat dari log XP tidak bisa dibatalkan dengan menghapus centang; kurangi log XP-nya atau pakai Urungkan di tab Log XP.</p>
           </div>

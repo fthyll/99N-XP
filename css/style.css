@@ -2901,3 +2901,26 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
 .xp-stat-label { display: inline-flex; align-items: center; gap: 5px; }
 .xp-stat-icon { width: 18px; height: 18px; object-fit: contain; vertical-align: middle; }
 @media (max-width: 767px) { .hero-th { width: 42px; height: 42px; } }
+
+
+/* ===== Level calendar (month grid) ===== */
+.cal-wrap { margin-top: 12px; border: 2px solid rgb(var(--rim) / .65); border-radius: var(--r-card, 12px); overflow: hidden; background: rgb(var(--bg-card) / .6); }
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid rgb(var(--rim) / .45); background: rgb(var(--bg-panel, 0 0 0) / .18); }
+.cal-title { margin: 0; font-size: 15px; letter-spacing: .5px; text-transform: uppercase; }
+.cal-nav { border: 1px solid rgb(var(--rim) / .6); background: rgb(var(--bg-card)); color: inherit; border-radius: 8px; min-width: 34px; min-height: 30px; cursor: pointer; font-size: 14px; }
+.cal-nav:hover { background: rgb(var(--bg-hover, 0 0 0) / .25); }
+.cal-grid { padding: 8px; }
+.cal-dayname { display: inline-block; width: calc(100% / 7 - 4px); margin: 0 2px 4px; text-align: center; font-size: 10.5px; letter-spacing: .8px; text-transform: uppercase; opacity: .72; }
+.cal-cells { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-cell { min-height: 74px; border: 1px solid rgb(var(--rim) / .4); border-radius: 8px; padding: 4px 5px; font-size: 11px; display: flex; flex-direction: column; gap: 2px; background: rgb(var(--bg-card) / .45); position: relative; overflow: hidden; }
+.cal-cell.off { opacity: .42; background: repeating-linear-gradient(135deg, rgb(var(--bg-inset) / .5) 0 6px, transparent 6px 12px); }
+.cal-cell.today { outline: 2px solid rgb(var(--accent-gold)); outline-offset: -2px; }
+.cal-cell .n { font-weight: 700; font-size: 12px; opacity: .85; text-align: right; }
+.cal-cell .lv { font-weight: 800; font-size: 12.5px; }
+.cal-cell .rate { font-size: 10px; opacity: .75; }
+.cal-cell button.whole { position: absolute; inset: 0; border: 0; background: transparent; cursor: pointer; }
+.cal-cell.ok { border-left: 3px solid rgb(var(--accent-green, 34 197 94)); }
+.cal-cell.warn { border-left: 3px solid rgb(var(--accent-gold)); }
+.cal-cell.bad { border-left: 3px solid rgb(var(--accent-red, 239 68 68)); }
+.cal-legend { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 12px 10px; }
+@media (max-width: 767px) { .cal-cell { min-height: 58px; padding: 3px; } .cal-cell .rate { display: none; } .cal-cell .lv { font-size: 11px; } }

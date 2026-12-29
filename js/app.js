@@ -808,38 +808,83 @@ function renderTodo() {
   renderTargetDate();
 }
 
-function renderCalendar() {
-  const tbody = byId('calendarRows');
-  if (!tbody) return;
-  clear(tbody);
-  const today = todayLocal();
+let calMonth = null;   // 'YYYY-MM' shown in the level calendar (null = current month)
+
+// Project level day by day from today at the current pace; cache per render.
+function levelByDay() {
   const info = currentPace();
   const perDay = Math.max(0, info.quota);
-  const days = Math.min(60, Math.max(0, info.daysLeft));
-  setText('calendarNote', `${nf(Math.ceil(perDay))} XP/hari · ${days} hari · mulai level ${state.level}`);
-  if (days <= 0) return;
+  const days = Math.min(120, Math.max(0, info.daysLeft));
   let level = state.level;
   let xp = state.xp;
-  const base = Date.parse(today + 'T00:00:00Z');
-  const rows = [0];
+  const levels = [level];
   for (let d = 1; d <= days; d++) {
     let budget = perDay;
     while (budget > 0 && level < 500) {
       const need = xpNext(level) - xp;
       if (budget >= need) { budget -= need; level += 1; xp = 0; } else { xp += budget; budget = 0; }
     }
-    rows[d] = level;
-    const date = new Date(base + d * 86400000).toISOString().slice(0, 10);
-    const window = 1;
-    const gained = rows[d] - (rows[Math.max(0, d - window)] ?? rows[0]);
-    const rate = gained / Math.min(window, d);
-    tbody.append(el('tr', {},
-      el('td', { text: `Hari ${d}` }),
-      el('td', { text: dateFmt(date) }),
-      el('td', { text: `Level ${level}` }),
-      el('td', { text: rate > 0 ? num1.format(rate) : 'sesuai XP/hari' }),
-      el('td', { text: nf(Math.ceil(perDay)) })));
+    levels[d] = level;
   }
+  return { perDay, levels };
+}
+
+function parseDay(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return Date.UTC(y, m - 1, d) / 86400000;
+}
+
+function shiftCalMonth(delta) {
+  if (!calMonth) calMonth = todayLocal().slice(0, 7);
+  const [y, m] = calMonth.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  calMonth = d.toISOString().slice(0, 7);
+  renderCalendar();
+}
+
+function renderCalendar() {
+  const cells = byId('calCells');
+  if (!cells) return;
+  clear(cells);
+  const today = todayLocal();
+  const todayN = parseDay(today);
+  const { perDay, levels } = levelByDay();
+  setText('calendarNote', `${nf(Math.ceil(perDay))} XP/hari · target Level ${state.target} pada ${dateFmt(state.deadline)}`);
+  if (!calMonth) calMonth = today.slice(0, 7);
+  const [y, m] = calMonth.split('-').map(Number);
+  const first = Date.UTC(y, m - 1, 1) / 86400000;
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const lead = (new Date(first * 86400000).getUTCDay() + 6) % 7;   // Monday-first
+  const monthName = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(first * 86400000));
+  setText('calTitle', monthName);
+
+  const mkCell = (dayN, inMonth) => {
+    const key = new Date(dayN * 86400000).toISOString().slice(0, 10);
+    const idx = Math.round(dayN - todayN);
+    const planned = idx >= 0 && idx < levels.length ? levels[idx] : null;
+    const cell = el('div', { class: 'cal-cell' + (inMonth ? '' : ' off') + (key === today ? ' today' : '') });
+    cell.append(el('span', { class: 'n', text: String(new Date(dayN * 86400000).getUTCDate()) }));
+    if (planned !== null) {
+      const rate = idx > 0 ? planned - levels[idx - 1] : 0;
+      cell.classList.add(idx === 0 ? 'ok' : 'warn');
+      cell.append(el('span', { class: 'lv', text: `Lv ${planned}` }));
+      if (idx > 0) cell.append(el('span', { class: 'rate', text: `${num1.format(rate)} lv/hari` }));
+      const btn = el('button', { type: 'button', class: 'whole', 'aria-label': `Tanggal ${dateFmt(key)}: target Level ${planned}` });
+      btn.addEventListener('click', () => {
+        const input = byId('targetDate');
+        if (input) { input.value = key; renderTargetDate(); }
+        document.getElementById('targetDateOut')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      });
+      cell.append(btn);
+    }
+    cells.append(cell);
+  };
+
+  for (let i = lead; i > 0; i--) mkCell(first - i, false);
+  for (let d = 0; d < daysInMonth; d++) mkCell(first + d, true);
+  const tail = (7 - ((lead + daysInMonth) % 7)) % 7;
+  for (let d = 1; d <= tail; d++) mkCell(first + daysInMonth - 1 + d, false);
 }
 
 function renderTargetDate() {
@@ -1149,6 +1194,8 @@ function bindStaticEvents() {
   byId('calcLogBtn')?.addEventListener('click', logDonation);
 
   byId('targetDate')?.addEventListener('input', renderTargetDate);
+  byId('calPrev')?.addEventListener('click', () => shiftCalMonth(-1));
+  byId('calNext')?.addEventListener('click', () => shiftCalMonth(1));
   byId('settingsForm')?.addEventListener('submit', applySettings);
   byId('settingsForm')?.addEventListener('input', (e) => {
     if (e.target?.dataset) e.target.dataset.dirty = '1';
