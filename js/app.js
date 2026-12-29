@@ -381,34 +381,6 @@ function renderStats(info) {
   for (const [label, value, sub] of tiles) grid.append(statTile(label, value, sub));
 }
 
-function renderToday(today, info) {
-  const xp = Math.max(0, Math.floor(Number(state.log?.[today]) || 0));
-  const quota = info.quota;
-  const quotaShown = Math.ceil(quota);
-  let pct;
-  if (quota <= 0) pct = xp > 0 ? 100 : 0;
-  else pct = Math.min(100, (xp / quota) * 100);
-  setText('todayTitle', `Hari Ini · ${dateFmt(today)}`);
-  const fill = byId('todayFill');
-  if (fill) fill.style.setProperty('--pct', `${pct.toFixed(1)}%`);
-  const bar = byId('todayBar');
-  if (bar) bar.setAttribute('aria-valuenow', String(Math.round(pct)));
-  setText('todayLegend', `${nf(xp)} / ${nf(quotaShown)} XP`);
-  setText('todayQuotaNote', quota > 0
-    ? `Kuota ${nf(quotaShown)} XP/hari · streak ${info.streak} hari`
-    : 'Target tercapai');
-  const chip = byId('todayChip');
-  if (chip) {
-    let tone = 'bad';
-    let label = 'Belum cukup';
-    if (quota <= 0) { tone = 'ok'; label = 'Selesai'; }
-    else if (xp >= quota) { tone = 'ok'; label = 'Kuota tercapai'; }
-    else if (xp >= quota * 0.5) { tone = 'warn'; label = 'Setengah jalan'; }
-    chip.className = `xp-chip ${tone}`;
-    chip.textContent = label;
-  }
-}
-
 function renderLive() {
   const body = byId('liveStats');
   const chip = byId('liveChip');
@@ -929,7 +901,6 @@ function render() {
   const info = pace(state, state.target, state.deadline, today, state.log, state.start.since);
   renderHero(info);
   renderStats(info);
-  renderToday(today, info);
   renderLive();
   renderChart(today);
   renderLog();
@@ -963,24 +934,6 @@ function bindStaticEvents() {
     if (!next || document.documentElement.dataset.theme === next) return;
     document.documentElement.dataset.theme = next;
     renderChart(todayLocal());
-  });
-
-  byId('todayQuick')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('button');
-    if (!btn) return;
-    if (btn.dataset.add) addToday(Number(btn.dataset.add));
-    else if (btn.dataset.level) {
-      if (state.level >= 500) { toast({ text: 'Level 500 adalah level maksimum.', tone: 'info' }); return; }
-      addToday(Math.max(1, xpNext(state.level) - state.xp));
-    }
-  });
-  byId('todayForm')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const input = byId('todayXp');
-    const n = Math.floor(Number(input?.value));
-    if (!Number.isFinite(n) || n <= 0) { toast({ text: 'Masukkan jumlah XP yang valid.', tone: 'error' }); return; }
-    if (input) input.value = '';
-    addToday(n);
   });
 
   byId('liveSyncBtn')?.addEventListener('click', syncToLive);

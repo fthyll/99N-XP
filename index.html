@@ -128,35 +128,6 @@
 
           <div class="panel p-3 md:p-6">
             <div class="panel-head">
-              <h2 id="todayTitle">Hari Ini</h2>
-              <span id="todayChip" class="xp-chip">—</span>
-            </div>
-            <div class="grid gap-3">
-              <div id="todayBar" class="xp-bar green" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="XP hari ini dibanding kuota harian">
-                <span id="todayFill" class="xp-bar-fill" style="--pct:0%"></span>
-              </div>
-              <div class="xp-bar-legend"><span id="todayLegend">0 / 0 XP</span><span id="todayQuotaNote"></span></div>
-              <div id="todayQuick" class="xp-chips">
-                <button type="button" class="btn-reset" data-add="1000">+1.000</button>
-                <button type="button" class="btn-reset" data-add="10000">+10.000</button>
-                <button type="button" class="btn-reset" data-add="30000">+30.000</button>
-                <button type="button" class="btn-reset" data-level="1">+1 Level</button>
-              </div>
-              <form id="todayForm" class="xp-form" novalidate>
-                <div class="xp-form-row">
-                  <label>XP custom
-                    <input class="control-base" id="todayXp" type="number" min="1" step="1" inputmode="numeric" placeholder="contoh: 2500">
-                  </label>
-                  <div class="xp-form-actions">
-                    <button type="submit" class="xp-btn-primary">Tambah</button>
-                  </div>
-                </div>
-              </form>
-            </div>
-          </div>
-
-          <div class="panel p-3 md:p-6">
-            <div class="panel-head">
               <h2>Snapshot Live</h2>
               <span id="liveChip" class="xp-chip">Memuat…</span>
             </div>

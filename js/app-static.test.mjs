@@ -103,7 +103,7 @@ test('app imports resolve to files on disk', () => {
 
 test('settings/overview/log/todo/sources hooks are present in markup', () => {
   for (const id of [
-    'heroLevel', 'heroBar', 'heroMeta', 'statsGrid', 'todayBar', 'todayQuick', 'todayForm', 'todayXp',
+    'heroLevel', 'heroBar', 'heroMeta', 'statsGrid',
     'liveStats', 'liveSyncBtn', 'liveFail', 'liveRetry', 'paceChart', 'paceTable',
     'logForm', 'logHost', 'logEmpty', 'undoBtn', 'importFile',
     'todoList', 'todoBar', 'todoCount',
