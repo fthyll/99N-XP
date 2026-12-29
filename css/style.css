@@ -2876,3 +2876,14 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
     .xp-bar-fill, .xp-todo-item, .xp-todo-del, .xp-log-btn, .xp-btn-primary { transition: none; }
 }
 /* ===== XP TRACKER COMPONENTS END ===== */
+
+
+/* ===== HUD assets from the 99N dashboard (Projects/99N/assets) ===== */
+.hud-icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 2px; padding: 3px 5px; border: 0; background: transparent; cursor: pointer; position: relative; }
+.hud-icon-btn img { display: block; width: 26px; height: 26px; object-fit: contain; filter: drop-shadow(0 1px 0 rgb(0 0 0 / .35)); }
+.hud-icon-btn svg { position: absolute; width: 13px; height: 13px; color: var(--t-white, #fff); }
+.hud-icon-btn:hover img { filter: brightness(1.12) drop-shadow(0 1px 0 rgb(0 0 0 / .35)); }
+.tab-btn { display: inline-flex; align-items: center; gap: 6px; }
+.tab-plate { width: 20px; height: 20px; object-fit: contain; opacity: .85; }
+.tab-btn.active .tab-plate { opacity: 1; }
+@media (max-width: 767px) { .tab-plate { display: none; } }
