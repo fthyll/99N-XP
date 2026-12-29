@@ -376,6 +376,10 @@ function renderHero(info) {
     const [tone, label] = STATUS_CHIP[info.status] || STATUS_CHIP.ontrack;
     meta.append(el('span', { class: `xp-chip ${tone}`, text: label }));
   }
+  const fill = byId('heroBarFill');
+  if (fill) fill.style.setProperty('--pct', `${pct.toFixed(1)}%`);
+  const bar = byId('heroBar');
+  if (bar) bar.setAttribute('aria-valuenow', String(Math.round(pct)));
   setText('heroLegendL', state.level >= 500
     ? 'Level 500 · level maksimum'
     : `Level ${state.level} → ${state.level + 1} · ${Math.round(pct)}%`);

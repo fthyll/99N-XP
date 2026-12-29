@@ -103,7 +103,7 @@ test('app imports resolve to files on disk', () => {
 
 test('settings/overview/log/todo/sources hooks are present in markup', () => {
   for (const id of [
-    'heroLevel', 'heroLegendL', 'heroLegendR', 'heroMeta', 'statsGrid',
+    'heroLevel', 'heroBar', 'heroBarFill', 'heroLegendL', 'heroLegendR', 'heroMeta', 'statsGrid',
     'liveChip', 'liveFetched', 'liveStats', 'liveFail', 'liveRetry', 'paceChart', 'paceTable',
     'historyChip', 'historyHost', 'historyEmpty', 'historyEmptyTitle',
     'logForm', 'logHost', 'logEmpty', 'undoBtn', 'importFile',
