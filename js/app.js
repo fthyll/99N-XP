@@ -784,7 +784,43 @@ function renderTodo() {
       el('span', { class: 'xp-todo-meta', text: `butuh ${nf(xpNext(L - 1))} XP` })));
   }
   list.append(frag);
+  renderCalendar();
   renderTargetDate();
+}
+
+function renderCalendar() {
+  const tbody = byId('calendarRows');
+  if (!tbody) return;
+  clear(tbody);
+  const today = todayLocal();
+  const info = currentPace();
+  const perDay = Math.max(0, info.quota);
+  const days = Math.min(60, Math.max(0, info.daysLeft));
+  setText('calendarNote', `${nf(Math.ceil(perDay))} XP/hari · ${days} hari · mulai level ${state.level}`);
+  if (days <= 0) return;
+  let level = state.level;
+  let xp = state.xp;
+  const base = Date.parse(today + 'T00:00:00Z');
+  const rows = [0];
+  for (let d = 1; d <= days; d++) {
+    let budget = perDay;
+    while (budget > 0 && level < 500) {
+      const need = xpNext(level) - xp;
+      if (budget >= need) { budget -= need; level += 1; xp = 0; } else { xp += budget; budget = 0; }
+    }
+    rows[d] = level;
+    if (d % 5 !== 0 && d !== days) continue;
+    const date = new Date(base + d * 86400000).toISOString().slice(0, 10);
+    const window = 5;
+    const gained = rows[d] - (rows[Math.max(0, d - window)] ?? rows[0]);
+    const rate = gained / Math.min(window, d);
+    tbody.append(el('tr', {},
+      el('td', { text: `Hari ${d}` }),
+      el('td', { text: dateFmt(date) }),
+      el('td', { text: `Level ${level}` }),
+      el('td', { text: rate > 0 ? num1.format(rate) : 'sesuai XP/hari' }),
+      el('td', { text: nf(Math.ceil(perDay)) })));
+  }
 }
 
 function renderTargetDate() {

@@ -236,6 +236,14 @@
               </div>
               <p id="targetDateOut" class="xp-form-hint" role="status" aria-live="polite">Pilih tanggal untuk melihat target level.</p>
             </div>
+            <div class="panel-head mt-4"><h2>Kalender Level</h2><span id="calendarNote" class="xp-form-hint"></span></div>
+            <div class="mt-3" style="max-height:46vh;overflow-y:auto">
+              <table class="xp-log">
+                <caption class="xp-form-hint">Level/hari tidak rata: biaya naik 1.000 XP per level, jadi 1 hari kuota menutup makin sedikit level. Target mengikuti pace (sisa XP ÷ hari tersisa).</caption>
+                <thead><tr><th>Hari</th><th>Tanggal</th><th>Target Level</th><th>Level/hari</th><th>XP/hari</th></tr></thead>
+                <tbody id="calendarRows"></tbody>
+              </table>
+            </div>
             <p class="xp-form-hint mt-3">Centang level yang sudah tercapai. Level yang didapat dari log XP tidak bisa dibatalkan dengan menghapus centang; kurangi log XP-nya atau pakai Urungkan di tab Log XP.</p>
           </div>
         </section>
