@@ -2887,3 +2887,17 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
 .tab-plate { width: 20px; height: 20px; object-fit: contain; opacity: .85; }
 .tab-btn.active .tab-plate { opacity: 1; }
 @media (max-width: 767px) { .tab-plate { display: none; } }
+
+
+/* ===== Fan Kit art: village hero background, Town Hall badge, stat icons ===== */
+.xp-hero-panel {
+  position: relative;
+  background-image: linear-gradient(180deg, rgb(var(--bg-card) / .82), rgb(var(--bg-card) / .96)),
+    url('../assets/village/village-front.webp');
+  background-size: cover;
+  background-position: center 40%;
+}
+.hero-th { width: 56px; height: 56px; object-fit: contain; margin-top: 4px; filter: drop-shadow(0 2px 2px rgb(0 0 0 / .25)); }
+.xp-stat-label { display: inline-flex; align-items: center; gap: 5px; }
+.xp-stat-icon { width: 18px; height: 18px; object-fit: contain; vertical-align: middle; }
+@media (max-width: 767px) { .hero-th { width: 42px; height: 42px; } }

@@ -384,11 +384,25 @@ function applyDonationXP() {
 
 // ---------- stats ----------
 
-function statTile(label, value, sub) {
+function statTile(label, value, sub, icon) {
   return el('div', { class: 'xp-stat' },
-    el('dt', { class: 'xp-stat-label', text: label }),
+    el('dt', { class: 'xp-stat-label' }, icon ? icon.cloneNode(true) : null, label),
     el('dd', { class: 'xp-stat-value', text: value }),
     el('dd', { class: 'xp-stat-sub', text: sub }));
+}
+
+// Small Fan Kit art for stat tiles (assets/builder-hall, assets/capital-hall).
+function tileIcon(src, alt) {
+  return el('img', { class: 'xp-stat-icon', src, alt, width: '18', height: '18', loading: 'lazy' });
+}
+
+function bhIcon(bh) {
+  const n = Math.floor(Number(bh));
+  return Number.isInteger(n) && n >= 1 && n <= 10 ? tileIcon(`assets/builder-hall/BH${n}.webp`, `Builder Hall ${n}`) : null;
+}
+
+function capitalIcon(contrib) {
+  return Number(contrib) > 0 ? tileIcon('assets/capital-hall/capital-hall-10.webp', 'Capital Hall') : null;
 }
 
 function currentPace() {
@@ -404,6 +418,12 @@ function renderHero(info) {
   const pct = need > 0 ? Math.max(0, Math.min(100, (state.xp / need) * 100)) : 0;
   setText('heroLevel', String(state.level));
   setText('heroTag', `${state.tag} · Town Hall ${p.townHallLevel ?? 18}`);
+  const thImg = byId('heroTh');
+  if (thImg) {
+    const th = Math.floor(Number(p.townHallLevel));
+    thImg.src = `assets/Town_Hall${Number.isInteger(th) && th >= 1 && th <= 19 ? th : 18}.webp`;
+    thImg.alt = `Town Hall ${Number.isInteger(th) ? th : 18}`;
+  }
   const meta = byId('heroMeta');
   clear(meta);
   if (meta) {
@@ -540,11 +560,11 @@ function renderLive() {
     ['Piala', nf(p.trophies), `Terbaik ${nf(p.bestTrophies)}`],
     ['War Stars', nf(p.warStars), `Serangan menang ${nf(p.attackWins)}`],
     ['Donasi', nf(p.donations), `Diterima ${nf(p.donationsReceived)}`],
-    ['Builder Hall', p.builderHallLevel != null ? String(p.builderHallLevel) : '—', `Piala BB ${nf(p.builderBaseTrophies)}`],
-    ['Ibu Kota Clan', nf(p.clanCapitalContributions), 'Total kontribusi'],
+    ['Builder Hall', p.builderHallLevel != null ? String(p.builderHallLevel) : '—', `Piala BB ${nf(p.builderBaseTrophies)}`, bhIcon(p.builderHallLevel)],
+    ['Ibu Kota Clan', nf(p.clanCapitalContributions), 'Total kontribusi', capitalIcon(p.clanCapitalContributions)],
     ['Clan', p.clan?.name || '—', p.clan ? `Level ${p.clan.clanLevel} · ${p.clan.tag}` : 'Tidak ada data clan'],
   ];
-  if (body) for (const [label, value, sub] of tiles) body.append(statTile(label, value, sub));
+  if (body) for (const [label, value, sub, icon] of tiles) body.append(statTile(label, value, sub, icon));
   const cursor = Number.isFinite(Number(state.donationCursor)) ? Number(state.donationCursor) : null;
   const donations = Math.floor(Number(p.donations));
   setText('donationRuleText', cursor == null
