@@ -25,15 +25,16 @@ jobs:
       - uses: actions/configure-pages@v5
         with:
           enablement: true
-      - name: Stage static site (no worker/scripts/tests)
+      - name: Stage static site (same files as the worker, from .assetsignore)
         run: |
           mkdir -p _site
-          rsync -a             --exclude '.git' --exclude '.github' --exclude '_site' \
-            --exclude 'worker' --exclude 'scripts' \
-            --exclude 'DESIGN.md' --exclude 'README.md' \
-            --exclude '*.test.mjs' --exclude '.wrangler' --exclude '.assetsignore' \
-            --exclude '.gitignore' --exclude '.DS_Store' \
-            ./ _site/
+          rsync -a --exclude '_site' --exclude '.wrangler' ./ _site/
+          while IFS= read -r pat; do
+            [ -z "$pat" ] && continue
+            for f in _site/$pat; do [ -e "$f" ] && rm -rf "$f"; done
+          done < .assetsignore
+          find _site -name '.DS_Store' -delete
+          du -sh _site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
