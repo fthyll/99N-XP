@@ -819,8 +819,15 @@ function levelByDay() {
   const info = currentPace();
   const perDay = Math.max(0, info.quota);
   const days = Math.min(120, Math.max(0, info.daysLeft));
-  let level = state.level;
-  let xp = state.xp;
+  const startLevel = Math.floor(Number(state.start?.level) || state.level);
+  let level = startLevel;
+  let xp = 0;
+  // replay the logged XP from the baseline first, so [0] is the real current level
+  let replay = Math.max(0, totalXP(state.level) - totalXP(startLevel) + state.xp);
+  while (replay > 0 && level < 500) {
+    const need = xpNext(level) - xp;
+    if (replay >= need) { replay -= need; level += 1; xp = 0; } else { xp += replay; replay = 0; }
+  }
   const levels = [level];
   for (let d = 1; d <= days; d++) {
     let budget = perDay;
