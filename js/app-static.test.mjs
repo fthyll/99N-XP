@@ -102,6 +102,33 @@ test('app imports resolve to files on disk', () => {
   }
 });
 
+test('cloud conflicts back up local state and pull before pushes resume', () => {
+  assert.ok(app.includes("const CLOUD_CONFLICT_BACKUP_KEY = 'vey99n-xp-conflict-backup'"));
+  assert.match(app, /function backupCloudConflict\(\)[\s\S]*?slice\(-5\)/);
+  const conflict = app.match(/if \(err\?\.status === 409\) \{([\s\S]*?)\n    \}/)?.[1] || '';
+  assert.ok(conflict.includes('backupCloudConflict()'), '409 must back up local state');
+  assert.ok(conflict.includes('await pullCloud(false)'), '409 must pull before resuming');
+  assert.ok(!conflict.includes('cloudInfo = { rev: Number(err.body'), '409 must not advance rev without pulling');
+  assert.ok(conflict.indexOf('backupCloudConflict()') < conflict.indexOf('await pullCloud(false)'));
+  assert.match(app, /cloudPushFrozen \|\| cloudPushInFlight\) return false/);
+  const pull = app.match(/async function pullCloud\(announce = true\) \{([\s\S]*?)\n\}/)?.[1] || '';
+  assert.ok(pull.indexOf('state = remote') < pull.indexOf('cloudPushFrozen = false'), 'pull must replace state before unlocking pushes');
+  assert.ok(pull.includes('writeSyncedRev(cloudInfo.rev)'), 'successful pull must record its revision');
+  const init = app.match(/async function init\(\) \{([\s\S]*?)\n\}/)?.[1] || '';
+  assert.ok(init.includes('state = remote'), 'startup must take canonical cloud state');
+  assert.ok(!init.includes('scheduleCloudPush()'), 'startup must not auto-push unverified local state');
+  assert.ok(init.indexOf('state = remote') < init.indexOf('applyDonationXP()'), 'pull cloud before applying fresh live donation deltas');
+  assert.match(init, /cloudInfo = \{ rev: cloudRev[\s\S]*?cloudStateRev = cloudRev[\s\S]*?writeSyncedRev\(cloudRev\)/);
+  assert.ok(init.includes('D1 is canonical on every boot'), 'document cloud canonical behavior');
+});
+
+test('cloud refresh checks focus, visible polling, and cross-tab storage updates', () => {
+  assert.match(app, /async function refreshCloudIfNewer\(\)/);
+  assert.match(app, /focusTimer = setTimeout\(\(\) => \{[\s\S]*?refreshCloudIfNewer\(\)/);
+  assert.match(app, /setInterval\(\(\) => \{ if \(document.visibilityState === 'visible'\) \{ syncData\(true\); refreshCloudIfNewer\(\); \} \}, 60000\)/);
+  assert.match(app, /addEventListener\('storage',[\s\S]*?STORAGE_KEY[\s\S]*?SYNCED_REV_KEY[\s\S]*?refreshCloudIfNewer\(\)/);
+});
+
 test('settings/overview/log/todo/sources hooks are present in markup', () => {
   for (const id of [
     'heroLevel', 'heroBar', 'heroBarFill', 'heroLegendL', 'heroLegendR', 'heroMeta', 'statsGrid',

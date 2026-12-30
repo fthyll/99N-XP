@@ -21,6 +21,7 @@ const VIEWS = ['overview', 'log', 'todo', 'sources'];
 // `wrangler secret put XP_TOKEN`). Prefilled so cloud sync works without setup;
 // the Pengaturan field can still override it (stored in localStorage).
 const DEFAULT_CLOUD_TOKEN = '173d5724b251212c0903508ecd9d13ddbc077623';
+const CLOUD_CONFLICT_BACKUP_KEY = 'vey99n-xp-conflict-backup';
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const numFull = new Intl.NumberFormat('id-ID');
 const num1 = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
@@ -55,6 +56,11 @@ let saveWarned = false;
 let freshTimer = null;
 let cloudPushTimer = null;
 let cloudDirty = false;
+let cloudPushFrozen = false;
+let cloudFetchPromise = null;
+let cloudPushInFlight = false;
+let cloudStateRev = null;
+let storageRefreshTimer = null;
 let cloudInfo = { rev: 0, updatedAt: null };
 let cloudWarned = false;
 let livePoll = null;
@@ -178,24 +184,44 @@ function cloudToken() {
   return readCloudToken() || DEFAULT_CLOUD_TOKEN;
 }
 
+function backupCloudConflict() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CLOUD_CONFLICT_BACKUP_KEY) || '[]');
+    const backups = Array.isArray(raw) ? raw : [];
+    backups.push({ timestamp: new Date().toISOString(), state });
+    localStorage.setItem(CLOUD_CONFLICT_BACKUP_KEY, JSON.stringify(backups.slice(-5)));
+    return true;
+  } catch { return false; }
+}
+
 function scheduleCloudPush() {
   if (!cloudToken()) return;
   cloudDirty = true;
   clearTimeout(cloudPushTimer);
+  if (cloudPushFrozen || cloudStateRev === null) return;
   cloudPushTimer = setTimeout(() => { flushCloudPush(true); }, 1200);
 }
 
 async function flushCloudPush(silent = false) {
   const token = cloudToken();
   if (!token) { if (!silent) toast({ text: 'Isi token sinkron dulu di Pengaturan.', tone: 'error' }); return false; }
+  if (cloudPushFrozen || cloudPushInFlight) return false;
+  if (cloudStateRev === null) {
+    await refreshCloudIfNewer();
+    if (cloudPushFrozen || cloudStateRev === null) return false;
+  }
   clearTimeout(cloudPushTimer);
+  cloudPushInFlight = true;
+  const sendingState = state;
   try {
-    const res = await pushCloudState(state, token, cloudInfo.rev || undefined);
+    const res = await pushCloudState(sendingState, token, cloudInfo.rev || undefined);
     cloudInfo = { rev: Number(res.rev) || cloudInfo.rev, updatedAt: res.updatedAt || new Date().toISOString() };
+    cloudStateRev = cloudInfo.rev;
     writeSyncedRev(cloudInfo.rev);
-    cloudDirty = false;
+    cloudDirty = state !== sendingState;
     cloudWarned = false;
     paintCloud();
+    if (cloudDirty) scheduleCloudPush();
     if (!silent) toast({ text: `Tersinkron ke awan · rev ${cloudInfo.rev}`, tone: 'good' });
     return true;
   } catch (err) {
@@ -206,17 +232,15 @@ async function flushCloudPush(silent = false) {
       return false;
     }
     if (err?.status === 409) {
-      // Remote moved on: remember its rev so the next explicit push is clean,
-      // drop the dirty flag so neither 'online' nor unload overwrites it blind.
-      cloudInfo = { rev: Number(err.body?.rev) || cloudInfo.rev, updatedAt: err.body?.updatedAt || cloudInfo.updatedAt };
-      cloudDirty = false;
+      clearTimeout(cloudPushTimer);
+      cloudPushFrozen = true;
+      const backedUp = backupCloudConflict();
       cloudWarned = true;
+      const pulled = backedUp ? await pullCloud(false) : false;
       paintCloud();
-      toast({
-        text: 'Versi lain yang lebih baru di awan — tarik ulang?',
-        tone: 'error',
-        action: { label: 'Tarik ulang', onClick: () => { pullCloud(true); } },
-      });
+      toast({ text: pulled
+        ? 'Versi awan diterapkan; perubahan lokal dicadangkan di browser ini.'
+        : 'Konflik awan: perubahan lokal dicadangkan; sinkronisasi dibekukan sampai data awan berhasil ditarik.', tone: pulled ? 'good' : 'error' });
       return 'conflict';
     }
     if (!silent || !cloudWarned) {
@@ -228,33 +252,87 @@ async function flushCloudPush(silent = false) {
       });
     }
     return false;
+  } finally {
+    cloudPushInFlight = false;
   }
 }
 
 async function pullCloud(announce = true) {
-  try {
-    const cloud = await pullCloudState();
-    cloudInfo = { rev: Number(cloud.rev) || 0, updatedAt: cloud.updatedAt || null };
-    const remote = cloud.state ? validateState(cloud.state, todayLocal()) : null;
-    paintCloud();
-    if (remote) {
+  if (cloudFetchPromise) return cloudFetchPromise;
+  cloudFetchPromise = (async () => {
+    try {
+      const cloud = await pullCloudState();
+      const remote = cloud.state ? validateState(cloud.state, todayLocal()) : null;
+      if (cloud.state && !remote) throw new Error('Payload awan tidak valid');
+      cloudInfo = { rev: Number(cloud.rev) || 0, updatedAt: cloud.updatedAt || null };
+      if (remote) {
+        editingDate = null;
+        pendingDelete = null;
+        state = remote;
+        cloudStateRev = cloudInfo.rev;
+        cloudDirty = false;
+        lastSavedAt = cloud.updatedAt || lastSavedAt;
+        saveState(state);
+        writeSavedAt(lastSavedAt);
+        writeSyncedRev(cloudInfo.rev);
+        cloudPushFrozen = false;
+        render();
+        if (announce) toast({ text: `Data awan ditarik · rev ${cloudInfo.rev}`, tone: 'good' });
+        return true;
+      }
+      if (announce) toast({ text: 'Awan belum berisi data — kirim data lokal dulu.', tone: 'info' });
+      return false;
+    } catch {
+      cloudPushFrozen = true;
+      cloudDirty = true;
+      backupCloudConflict();
+      paintCloud();
+      if (announce) toast({ text: 'Gagal menarik data awan; perubahan lokal dicadangkan dan sinkronisasi dibekukan.', tone: 'error' });
+      return false;
+    } finally {
+      cloudFetchPromise = null;
+      paintCloud();
+    }
+  })();
+  return cloudFetchPromise;
+}
+
+async function refreshCloudIfNewer() {
+  if (!cloudToken() || cloudFetchPromise || cloudPushInFlight || document.visibilityState !== 'visible') return false;
+  cloudFetchPromise = (async () => {
+    let backedUp = false;
+    try {
+      const cloud = await pullCloudState();
+      const remoteRev = Number(cloud.rev) || 0;
+      const knownRev = Math.max(Number(cloudInfo.rev) || 0, Number(cloudStateRev) || 0);
+      if (remoteRev <= knownRev) return false;
+      const remote = cloud.state ? validateState(cloud.state, todayLocal()) : null;
+      if (!remote) throw new Error('Payload awan tidak valid');
+      if (cloudDirty) backedUp = backupCloudConflict();
       editingDate = null;
       pendingDelete = null;
       state = remote;
+      cloudInfo = { rev: remoteRev, updatedAt: cloud.updatedAt || null };
+      cloudStateRev = remoteRev;
+      cloudDirty = false;
+      cloudPushFrozen = false;
+      clearTimeout(cloudPushTimer);
       lastSavedAt = cloud.updatedAt || lastSavedAt;
       saveState(state);
       writeSavedAt(lastSavedAt);
+      writeSyncedRev(remoteRev);
       render();
-      if (announce) toast({ text: `Data awan ditarik · rev ${cloudInfo.rev}`, tone: 'good' });
+      paintCloud();
+      if (backedUp) toast({ text: 'Versi awan diterapkan; perubahan lokal dicadangkan di browser ini.', tone: 'good' });
+      else toast({ text: 'Versi awan diterapkan.', tone: 'good' });
       return true;
+    } catch {
+      return false;
+    } finally {
+      cloudFetchPromise = null;
     }
-    if (announce) toast({ text: 'Awan belum berisi data — kirim data lokal dulu.', tone: 'info' });
-    return false;
-  } catch {
-    paintCloud();
-    if (announce) toast({ text: 'Gagal menarik data awan.', tone: 'error' });
-    return false;
-  }
+  })();
+  return cloudFetchPromise;
 }
 
 function commit(next) {
@@ -1437,10 +1515,15 @@ function bindStaticEvents() {
 
   // Live data: re-check when the tab regains focus (debounced) and push any
   // pending cloud change as soon as the network is back; keepalive PUT on unload.
+  window.addEventListener('storage', (event) => {
+    if (![STORAGE_KEY, SYNCED_REV_KEY].includes(event.key)) return;
+    clearTimeout(storageRefreshTimer);
+    storageRefreshTimer = setTimeout(() => { refreshCloudIfNewer(); }, 300);
+  });
   window.addEventListener('focus', () => {
     if (document.visibilityState !== 'visible') return;
     clearTimeout(focusTimer);
-    focusTimer = setTimeout(() => { syncData(true); }, 3000);
+    focusTimer = setTimeout(() => { syncData(true); refreshCloudIfNewer(); }, 3000);
   });
   window.addEventListener('online', () => {
     if (cloudToken() && cloudDirty) flushCloudPush(true);
@@ -1472,14 +1555,8 @@ async function init() {
   }
   await loadHistory();
 
-  // Fresh state: lift the default level to the live expLevel.
-  if (loaded.fresh) {
-    const liveLevel = Math.floor(Number(live?.player?.expLevel));
-    if (Number.isFinite(liveLevel) && liveLevel > state.level && liveLevel <= state.target) {
-      state = markLevel(state, liveLevel, true);
-    }
-    if (!cloudToken()) persist();
-  }
+  // Load cloud before applying any live-derived mutation. A fresh local
+  // default must not be persisted over a non-empty D1 state during startup.
 
   // Cloud state: when a token is saved, the newer of cloud/local wins.
   if (cloudToken()) {
@@ -1489,27 +1566,40 @@ async function init() {
       const remote = cloud.state ? validateState(cloud.state, today) : null;
       // Pull when this device is fresh or has never synced/edited since the
       // cloud rev it knows; a device with unsynced local edits pushes instead.
-      const syncedRev = readSyncedRev();
-      const cloudAhead = syncedRev === null || (Number(cloud.rev) || 0) > syncedRev;
-      if (remote && cloudAhead) {
+      const cloudRev = Number(cloud.rev) || 0;
+      if (remote) {
+        // D1 is canonical on every boot. Cloud history is the recovery path;
+        // never push a stale localStorage copy just because its rev marker agrees.
         state = remote;
+        cloudInfo = { rev: cloudRev, updatedAt: cloud.updatedAt || null };
+        cloudStateRev = cloudRev;
+        cloudDirty = false;
+        cloudPushFrozen = false;
         lastSavedAt = cloud.updatedAt || lastSavedAt;
         saveState(state);
         writeSavedAt(lastSavedAt);
-        writeSyncedRev(Number(cloud.rev) || 0);
-      } else if (!loaded.fresh) {
-        scheduleCloudPush();
+        writeSyncedRev(cloudRev);
+      } else {
+        cloudInfo = { rev: cloudRev, updatedAt: cloud.updatedAt || null };
+        cloudStateRev = cloudRev;
+        if (!loaded.fresh) {
+          backupCloudConflict();
+          cloudPushFrozen = true;
+          cloudDirty = true;
+        }
       }
-    } catch { /* offline: keep local */ }
+    } catch { /* offline: keep local; cloudStateRev remains null, so no push */ }
   }
 
   applyLiveLevel();
   applyDonationXP();
+  if (loaded.fresh && cloudToken() && cloudStateRev === 0) persist();
+  else if (loaded.fresh && !cloudToken()) persist();
   applyRoute();
   render();
   paintFreshness();
   freshTimer ||= setInterval(paintFreshness, 60000);
-  livePoll ||= setInterval(() => { if (document.visibilityState === 'visible') syncData(true); }, 60000);
+  livePoll ||= setInterval(() => { if (document.visibilityState === 'visible') { syncData(true); refreshCloudIfNewer(); } }, 60000);
 }
 
 window.syncData = syncData;
