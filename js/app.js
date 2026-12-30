@@ -603,7 +603,7 @@ function renderStats(info) {
   const eta = info.status === 'done' ? 'Tercapai' : info.etaDate ? dateFmt(info.etaDate) : '—';
   const tiles = [
     ['Sisa ke Target', nf(info.remaining), `Level ${state.level} → ${state.target} · ${info.daysLeft} hari lagi`],
-    ['Kuota Harian', nf(Math.ceil(info.quota)), `Per hari hingga ${dateFmt(state.deadline)}`],
+    ['Kuota Harian', nf(Math.ceil(info.quota)), `Per hari hingga ${dateFmt(state.deadline)}`, tileIcon('assets/ui/clock.webp', 'Kuota harian')],
     ['Rata-rata / hari', num1.format(info.avgPerDay), `${info.daysElapsed} hari berjalan · streak ${info.streak} hari`],
     ['Tertinggal / Di depan', deltaText, `Rencana ${nf(info.expectedXP)} · Aktual ${nf(info.actualXP)} XP`],
     ['Proyeksi di Deadline', `Level ${info.projectedLevelAtDeadline}`, `Target Level ${state.target} pada ${dateFmt(state.deadline)}`],
@@ -710,11 +710,11 @@ function renderLive() {
   const tiles = [
     ['Level Live', p.expLevel != null ? String(p.expLevel) : '—', localCompare],
     ['Piala', nf(p.trophies), `Terbaik ${nf(p.bestTrophies)}`],
-    ['War Stars', nf(p.warStars), `Serangan menang ${nf(p.attackWins)}`],
-    ['Donasi', nf(p.donations), `Diterima ${nf(p.donationsReceived)}`],
+    ['War Stars', nf(p.warStars), `Serangan menang ${nf(p.attackWins)}`, tileIcon('assets/ui/defense.webp', 'War Stars')],
+    ['Donasi', nf(p.donations), `Diterima ${nf(p.donationsReceived)}`, tileIcon('assets/ui/donated.webp', 'Donasi')],
     ['Builder Hall', p.builderHallLevel != null ? String(p.builderHallLevel) : '—', `Piala BB ${nf(p.builderBaseTrophies)}`, bhIcon(p.builderHallLevel)],
     ['Ibu Kota Clan', nf(p.clanCapitalContributions), 'Total kontribusi', capitalIcon(p.clanCapitalContributions)],
-    ['Clan', p.clan?.name || '—', p.clan ? `Level ${p.clan.clanLevel} · ${p.clan.tag}` : 'Tidak ada data clan'],
+    ['Clan', p.clan?.name || '—', p.clan ? `Level ${p.clan.clanLevel} · ${p.clan.tag}` : 'Tidak ada data clan', tileIcon('assets/ui/clan-castle.webp', 'Clan')],
   ];
   if (body) for (const [label, value, sub, icon] of tiles) body.append(statTile(label, value, sub, icon));
   const cursor = Number.isFinite(Number(state.donationCursor)) ? Number(state.donationCursor) : null;
