@@ -14,7 +14,7 @@ import {
 } from './store.js';
 import { buildSeries, drawPaceChart, destroyPaceChart, drawDonationChart, destroyDonationChart, fmtDateKey } from './charts.js';
 
-const VIEWS = ['overview', 'log', 'todo', 'sources', 'settings'];
+const VIEWS = ['overview', 'log', 'todo', 'sources'];
 // Public sync token: authorises writes to /api/xp-state (GET stays public; rotate via
 // `wrangler secret put XP_TOKEN`). Prefilled so cloud sync works without setup;
 // the Pengaturan field can still override it (stored in localStorage).

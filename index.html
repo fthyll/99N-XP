@@ -96,7 +96,6 @@
         <button id="tab-log" class="tab-btn" aria-controls="section-log"><img class="tab-plate" src="assets/fankit/hud/hud-button-medium.webp" alt="" aria-hidden="true"><span>Log XP</span></button>
         <button id="tab-todo" class="tab-btn" aria-controls="section-todo"><img class="tab-plate" src="assets/fankit/hud/hud-button-medium.webp" alt="" aria-hidden="true"><span>Target Level</span></button>
         <button id="tab-sources" class="tab-btn" aria-controls="section-sources"><img class="tab-plate" src="assets/fankit/hud/hud-button-medium.webp" alt="" aria-hidden="true"><span>Sumber XP</span></button>
-        <button id="tab-settings" class="tab-btn" aria-controls="section-settings"><img class="tab-plate" src="assets/fankit/hud/hud-button-medium.webp" alt="" aria-hidden="true"><span>Pengaturan</span></button>
       </nav>
     </header>
 
@@ -156,7 +155,7 @@
             </div>
             <div id="paceEmpty" class="empty-state" style="display:none">
               <strong>Grafik belum bisa digambar</strong>
-              <p>Periksa tanggal mulai dan deadline di tab Pengaturan.</p>
+              <p>Periksa tanggal mulai dan deadline di bagian Pengaturan (bawah Ikhtisar).</p>
             </div>
             <div id="paceTable" class="sr-only"></div>
           </div>
@@ -173,6 +172,64 @@
             </div>
             <p class="xp-form-hint mt-2">Tanggal, level, piala, war stars, dan donasi per hari dari <code>data/player_history.json</code> (maksimal 14 baris terbaru).</p>
           </div>
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head"><h2>Target &amp; Jadwal</h2></div>
+            <form id="settingsForm" class="xp-form" novalidate>
+              <div class="xp-form-row">
+                <label>Target level
+                  <input class="control-base" id="setTarget" type="number" min="1" max="500" step="1" inputmode="numeric" required>
+                </label>
+                <label>Deadline
+                  <input class="control-base" id="setDeadline" type="date" required>
+                </label>
+              </div>
+              <div class="xp-form-row">
+                <label>Tanggal mulai
+                  <input class="control-base" id="setStart" type="date" required>
+                </label>
+                <label>Level awal
+                  <input class="control-base" id="setStartLevel" type="number" min="1" max="500" step="1" inputmode="numeric" required>
+                </label>
+              </div>
+              <p class="xp-form-hint">Target harus di atas level sekarang dan maksimal 500; deadline tidak boleh sebelum hari ini. Mengubah <strong>level awal</strong> mengatur ulang baseline replay: semua XP di log dihitung naik dari level itu, dan milestone di bawahnya dibuang.</p>
+              <div class="xp-form-actions">
+                <button type="submit" class="xp-btn-primary">Terapkan</button>
+                <button type="button" id="resetBtn" class="btn-reset">Reset semua data</button>
+              </div>
+            </form>
+          </div>
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head"><h2>Sinkron Awan (Cloudflare D1)</h2></div>
+            <form id="cloudForm" class="xp-form" novalidate>
+              <div class="xp-form-row">
+                <label>Token sinkron (rahasia)
+                  <input class="control-base" id="cloudTokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="tempel token sinkron…">
+                </label>
+              </div>
+              <div class="xp-form-actions">
+                <button type="button" id="cloudSaveBtn" class="xp-btn-primary">Simpan token</button>
+                <button type="button" id="cloudPullBtn" class="btn-reset">Tarik dari awan</button>
+                <button type="button" id="cloudPushBtn" class="btn-reset">Kirim ke awan</button>
+              </div>
+            </form>
+            <p id="cloudStatus" class="xp-form-hint mt-3" role="status" aria-live="polite">—</p>
+            <p class="xp-form-hint mt-2">Dengan token tersimpan, setiap perubahan log/target otomatis dikirim ke D1 dan perangkat lain menariknya saat membuka situs. Tanpa token, data tetap di localStorage browser ini. Kosongkan token lalu Simpan untuk mematikan sinkron.</p>
+          </div>
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head"><h2>Backup &amp; Penyimpanan</h2></div>
+            <div class="xp-form-actions">
+              <button type="button" class="btn-reset" data-action="export">Ekspor JSON</button>
+              <button type="button" class="btn-reset" data-action="import">Impor JSON</button>
+            </div>
+            <p class="xp-form-hint mt-3">Data tersimpan di browser ini (localStorage) dan di awan bila token sinkron aktif. Ekspor cadangan JSON sebelum mengganti perangkat atau membersihkan data situs.</p>
+            <p class="xp-form-hint mt-2">Kunci penyimpanan: <code id="storageKeyText">vey99n-xp-v1</code> · Terakhir disimpan: <span id="savedAtText">—</span></p>
+          </div>
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head"><h2>Tema &amp; Sumber Data</h2></div>
+            <p class="xp-form-hint">Tema siang/malam diatur lewat tombol di kanan atas; pilihan disimpan di localStorage <code>coc-theme</code>. Selama belum memilih, tema mengikuti preferensi sistem.</p>
+            <p class="xp-form-hint mt-2">Sumber data: <a href="https://ninety9n-live.m-fatihyumna20.workers.dev/api/player/%239090VYJLJ" target="_blank" rel="noopener noreferrer">API live 99N</a> (fallback snapshot <code>data/player.json</code>) dan <a href="https://clashofclans.fandom.com/wiki/Experience" target="_blank" rel="noopener noreferrer">Fandom — Experience</a> (tabel XP).</p>
+          </div>
+
         </section>
 
         <!-- ============ Log XP ============ -->
@@ -308,65 +365,6 @@
         </section>
 
         <!-- ============ Pengaturan ============ -->
-        <section id="section-settings" class="stack hidden-section">
-          <div class="panel p-3 md:p-6">
-            <div class="panel-head"><h2>Target &amp; Jadwal</h2></div>
-            <form id="settingsForm" class="xp-form" novalidate>
-              <div class="xp-form-row">
-                <label>Target level
-                  <input class="control-base" id="setTarget" type="number" min="1" max="500" step="1" inputmode="numeric" required>
-                </label>
-                <label>Deadline
-                  <input class="control-base" id="setDeadline" type="date" required>
-                </label>
-              </div>
-              <div class="xp-form-row">
-                <label>Tanggal mulai
-                  <input class="control-base" id="setStart" type="date" required>
-                </label>
-                <label>Level awal
-                  <input class="control-base" id="setStartLevel" type="number" min="1" max="500" step="1" inputmode="numeric" required>
-                </label>
-              </div>
-              <p class="xp-form-hint">Target harus di atas level sekarang dan maksimal 500; deadline tidak boleh sebelum hari ini. Mengubah <strong>level awal</strong> mengatur ulang baseline replay: semua XP di log dihitung naik dari level itu, dan milestone di bawahnya dibuang.</p>
-              <div class="xp-form-actions">
-                <button type="submit" class="xp-btn-primary">Terapkan</button>
-                <button type="button" id="resetBtn" class="btn-reset">Reset semua data</button>
-              </div>
-            </form>
-          </div>
-          <div class="panel p-3 md:p-6">
-            <div class="panel-head"><h2>Sinkron Awan (Cloudflare D1)</h2></div>
-            <form id="cloudForm" class="xp-form" novalidate>
-              <div class="xp-form-row">
-                <label>Token sinkron (rahasia)
-                  <input class="control-base" id="cloudTokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="tempel token sinkron…">
-                </label>
-              </div>
-              <div class="xp-form-actions">
-                <button type="button" id="cloudSaveBtn" class="xp-btn-primary">Simpan token</button>
-                <button type="button" id="cloudPullBtn" class="btn-reset">Tarik dari awan</button>
-                <button type="button" id="cloudPushBtn" class="btn-reset">Kirim ke awan</button>
-              </div>
-            </form>
-            <p id="cloudStatus" class="xp-form-hint mt-3" role="status" aria-live="polite">—</p>
-            <p class="xp-form-hint mt-2">Dengan token tersimpan, setiap perubahan log/target otomatis dikirim ke D1 dan perangkat lain menariknya saat membuka situs. Tanpa token, data tetap di localStorage browser ini. Kosongkan token lalu Simpan untuk mematikan sinkron.</p>
-          </div>
-          <div class="panel p-3 md:p-6">
-            <div class="panel-head"><h2>Backup &amp; Penyimpanan</h2></div>
-            <div class="xp-form-actions">
-              <button type="button" class="btn-reset" data-action="export">Ekspor JSON</button>
-              <button type="button" class="btn-reset" data-action="import">Impor JSON</button>
-            </div>
-            <p class="xp-form-hint mt-3">Data tersimpan di browser ini (localStorage) dan di awan bila token sinkron aktif. Ekspor cadangan JSON sebelum mengganti perangkat atau membersihkan data situs.</p>
-            <p class="xp-form-hint mt-2">Kunci penyimpanan: <code id="storageKeyText">vey99n-xp-v1</code> · Terakhir disimpan: <span id="savedAtText">—</span></p>
-          </div>
-          <div class="panel p-3 md:p-6">
-            <div class="panel-head"><h2>Tema &amp; Sumber Data</h2></div>
-            <p class="xp-form-hint">Tema siang/malam diatur lewat tombol di kanan atas; pilihan disimpan di localStorage <code>coc-theme</code>. Selama belum memilih, tema mengikuti preferensi sistem.</p>
-            <p class="xp-form-hint mt-2">Sumber data: <a href="https://ninety9n-live.m-fatihyumna20.workers.dev/api/player/%239090VYJLJ" target="_blank" rel="noopener noreferrer">API live 99N</a> (fallback snapshot <code>data/player.json</code>) dan <a href="https://clashofclans.fandom.com/wiki/Experience" target="_blank" rel="noopener noreferrer">Fandom — Experience</a> (tabel XP).</p>
-          </div>
-        </section>
 
       </div>
     </main>

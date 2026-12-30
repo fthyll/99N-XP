@@ -26,7 +26,8 @@ test('every id referenced in js/app.js exists in index.html', () => {
 
 test('all tab-X buttons pair with section-X and aria-controls', () => {
   const tabs = [...html.matchAll(/\bid="tab-([\w-]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(tabs, ['overview', 'log', 'todo', 'sources', 'settings']);
+  // Pengaturan is merged into Ikhtisar (user comment #5), so it is no longer a tab.
+  assert.deepEqual(tabs, ['overview', 'log', 'todo', 'sources']);
   for (const t of tabs) {
     assert.ok(ids.has(`section-${t}`), `missing #section-${t}`);
     assert.ok(ids.has(`tab-${t}`), `missing #tab-${t}`);
