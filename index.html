@@ -175,8 +175,12 @@
           <div class="panel p-3 md:p-6">
             <div class="panel-head">
               <h2>Sejarah 14 Hari</h2>
-              <span id="historyChip" class="xp-chip">Memuat…</span>
+              <div class="stack xp-hist-controls" style="gap:8px;margin-top:4px">
+                <select id="historyMetric" class="xp-select" aria-label="Metrik grafik"></select>
+                <span id="historyChip" class="xp-chip">Memuat…</span>
+              </div>
             </div>
+            <canvas id="historyChart" class="bg-inset" style="height:200px;padding:8px;margin:8px 0;display:none" aria-label="Grafik level donasi harian, 14 baris terakhir"></canvas>
             <div id="historyHost" class="xp-log-wrap"></div>
             <div id="historyEmpty" class="empty-state" style="display:none">
               <strong id="historyEmptyTitle">Belum ada riwayat harian</strong>

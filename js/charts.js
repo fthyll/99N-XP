@@ -104,6 +104,12 @@ export function destroyPaceChart() {
   if (chart) { chart.destroy(); chart = null; }
 }
 
+let playerHistoryChart = null;
+
+export function destroyPlayerHistoryChart() {
+  if (playerHistoryChart) { playerHistoryChart.destroy(); playerHistoryChart = null; }
+}
+
 export const HISTORY_METRICS = {
   expLevel: { label: 'Level', axis: 'Level' },
   trophies: { label: 'Piala', axis: 'Piala' },
@@ -127,11 +133,12 @@ export function buildPlayerHistorySeries(rows, metric = 'expLevel') {
 }
 
 export function drawPlayerHistoryChart(canvas, series, metric = series?.metric) {
+  destroyPlayerHistoryChart();
   const Ctor = globalThis.Chart;
   if (!canvas || !series || !HISTORY_METRICS[metric] || typeof Ctor !== 'function') return false;
   const meta = HISTORY_METRICS[metric];
   const number = new Intl.NumberFormat('id-ID');
-  const chart = new Ctor(canvas, {
+  playerHistoryChart = new Ctor(canvas, {
     type: 'line',
     data: { labels: series.labels, datasets: [{
       label: meta.label, data: series.values, borderColor: tok('--gold'), backgroundColor: tokA('--accent-gold', 0.18),
@@ -153,7 +160,7 @@ export function drawPlayerHistoryChart(canvas, series, metric = series?.metric) 
       },
     },
   });
-  return chart;
+  return playerHistoryChart;
 }
 
 /** Draw (or redraw) the pace chart on `canvas`. False when Chart.js is absent. */

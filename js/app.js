@@ -13,7 +13,7 @@ import {
   API_BASE, CLOUD_STATE_URL, CLOUD_PLAYER_URL,
   readCloudToken, writeCloudToken, fetchCloudPlayer, pullCloudState, pushCloudState, pushCloudStateOnUnload,
 } from './store.js';
-import { buildSeries, drawPaceChart, destroyPaceChart, drawDonationChart, destroyDonationChart, fmtDateKey, fmtDateWIB } from './charts.js';
+import { buildSeries, drawPaceChart, destroyPaceChart, drawDonationChart, destroyDonationChart, fmtDateKey, fmtDateWIB, buildPlayerHistorySeries, drawPlayerHistoryChart, destroyPlayerHistoryChart, HISTORY_METRICS } from './charts.js';
 import { XP_RATES } from './xp-rates.js';
 
 const VIEWS = ['overview', 'log', 'todo', 'sources'];
@@ -534,6 +534,7 @@ function renderDonationLog() {
   if (canvas && globalThis.Chart) drawDonationChart(canvas, entries);
 }
 
+
 // ---------- stats ----------
 
 function statTile(label, value, sub, icon) {
@@ -654,6 +655,22 @@ function renderHistory() {
   setText('historyEmptyTitle', historyFailed ? 'Riwayat harian gagal dimuat' : 'Belum ada riwayat harian');
   show(empty, rows.length === 0 && (playerHistory !== null || historyFailed));
   show(host, rows.length > 0);
+  const canvas = byId('historyChart');
+  const metricSelect = byId('historyMetric');
+  if (metricSelect) {
+    if (!metricSelect.options.length) {
+      for (const [value, meta] of Object.entries(HISTORY_METRICS)) {
+        metricSelect.append(el('option', { value, text: meta.label }));
+      }
+    }
+  }
+  if (canvas) {
+    const series = buildPlayerHistorySeries(rows, metricSelect?.value || 'expLevel');
+    const canDraw = rows.length > 0 && series && globalThis.Chart;
+    show(canvas, Boolean(canDraw));
+    if (canDraw) drawPlayerHistoryChart(canvas, series, series.metric);
+    else destroyPlayerHistoryChart();
+  }
   if (!rows.length) return;
   const tbody = el('tbody');
   for (const e of rows) {
@@ -1460,6 +1477,8 @@ function bindStaticEvents() {
     renderChart(todayLocal());
     renderDonationLog();
   });
+
+  byId('historyMetric')?.addEventListener('change', renderHistory);
 
   byId('liveRetry')?.addEventListener('click', retryLive);
 
