@@ -853,7 +853,20 @@ function shiftCalMonth(delta) {
   renderCalendar();
 }
 
+function renderTodoCount() {
+  const startL = Math.floor(Number(state.start?.level) || 1);
+  const target = Math.floor(Number(state.target) || 500);
+  const done = Math.max(0, Math.min(target, state.level) - startL);
+  const total = Math.max(0, target - startL);
+  const chip = byId('todoCount');
+  if (chip) {
+    chip.className = `xp-chip ${done >= total && total > 0 ? 'ok' : ''}`.trim();
+    chip.textContent = `${done} / ${total} level selesai`;
+  }
+}
+
 function renderCalendar() {
+  renderTodoCount();
   const cells = byId('calCells');
   if (!cells) return;
   clear(cells);
