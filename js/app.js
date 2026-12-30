@@ -352,13 +352,35 @@ async function retryLive() {
 
 // Hero level follows the live API: whenever the snapshot's expLevel is ahead of
 // the tracker state, advance the milestone automatically (log untouched).
+// The game's expLevel is the truth. Up: mark the milestone. Down: the local
+// ledger over-counted (a level cannot be lost in the game), so rebase the
+// ledger to the live level and archive the old log instead of silently
+// keeping a level the player does not have.
+const LOG_ARCHIVE_KEY = 'vey99n-xp-log-archive';
+
+function archiveLog(reason) {
+  try {
+    const keep = JSON.parse(localStorage.getItem(LOG_ARCHIVE_KEY) || '[]');
+    keep.push({ at: new Date().toISOString(), reason, level: state.level, xp: state.xp, start: state.start, log: state.log, milestones: state.milestones });
+    localStorage.setItem(LOG_ARCHIVE_KEY, JSON.stringify(keep.slice(-5)));
+  } catch { /* storage blocked: rebase still proceeds */ }
+}
+
 function applyLiveLevel() {
   const lvl = Math.floor(Number(live?.player?.expLevel));
-  if (!Number.isFinite(lvl) || lvl <= state.level || lvl > state.target) return false;
+  if (!Number.isFinite(lvl) || lvl < 1 || lvl > state.target || lvl === state.level) return false;
   const before = state.level;
-  state = markLevel(state, lvl, true);
-  if (state.level <= before) return false;
+  if (lvl > state.level) {
+    state = markLevel(state, lvl, true);
+  } else {
+    archiveLog(`rebase ke level live ${lvl}`);
+    const today = todayLocal();
+    const rebased = { ...state, level: lvl, xp: 0, milestones: [], start: { level: lvl, since: today }, log: {} };
+    state = validateState(rebased, today) || rebased;
+  }
+  if (state.level === before) return false;
   persist();
+  toast({ text: lvl > before ? `Level live ${lvl} — tersinkron otomatis` : `Level disesuaikan ke ${lvl} (game = sumber kebenaran); log lama diarsipkan`, tone: lvl > before ? 'good' : 'info' });
   return true;
 }
 
