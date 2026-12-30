@@ -2938,3 +2938,10 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
   .content--roomy .panel { padding: 28px; }
 }
 .xp-log-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 6px 10px; border: 1px solid rgb(var(--rim) / .35); border-radius: 8px; background: rgb(var(--bg-card) / .5); font-size: 12.5px; }
+
+
+/* Calendar detail lines (XP per level, cumulative plan) */
+.cal-cell .need { font-size: 9.5px; opacity: .68; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-cell .cum { font-size: 9.5px; color: rgb(var(--gold-text, 140 100 20)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-cell { min-height: 88px; }
+@media (max-width: 767px) { .cal-cell { min-height: 64px; } .cal-cell .need, .cal-cell .cum { display: none; } }

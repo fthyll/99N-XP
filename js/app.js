@@ -894,6 +894,12 @@ function renderCalendar() {
       cell.classList.add(idx === 0 ? 'ok' : 'warn');
       cell.append(el('span', { class: 'lv', text: `Lv ${planned}` }));
       if (idx > 0) cell.append(el('span', { class: 'rate', text: `${num1.format(rate)} lv/hari` }));
+      // detail: XP needed for the next level at this date, cumulative plan, XP/day
+      const needNext = planned < 500 ? xpNext(planned) : 0;
+      const planCum = Math.round(perDay * idx);
+      if (needNext) cell.append(el('span', { class: 'need', text: `${nf(needNext)} XP/lv` }));
+      if (idx > 0) cell.append(el('span', { class: 'cum', text: `+${nf(planCum)} XP` }));
+      cell.title = `${dateFmt(key)}: Level ${planned} · ${nf(Math.ceil(perDay))} XP/hari · ${nf(planCum)} XP kumulatif${needNext ? ` · ${nf(needNext)} XP ke level ${planned + 1}` : ''}`;
       const btn = el('button', { type: 'button', class: 'whole', 'aria-label': `Tanggal ${dateFmt(key)}: target Level ${planned}` });
       btn.addEventListener('click', () => {
         const input = byId('targetDate');
