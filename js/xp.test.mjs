@@ -595,3 +595,5 @@ test('sourceSplit with no log is all zero and clamps donation to the day total',
   const past = { ...defaultState('2026-12-30'), log: { '2026-12-29': 500 }, donationLog: { '2026-12-29': 80 } };
   assert.deepEqual(sourceSplit(past, '2026-12-30'), { donation: 0, manual: 0, total: 0 });
 });
+
+
