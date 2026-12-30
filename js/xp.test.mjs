@@ -6,6 +6,7 @@ import {
   validateState, migrate, defaultState,
   donationSync, DONATION_STEP, DONATION_XP,
   targetByDate, levelAtTotalXP,
+  recordDonationLog, sourceSplit,
 } from './xp.js';
 
 const DAY = 86400000;
@@ -550,4 +551,47 @@ test('targetByDate: linear in between, clamped, and xp-aware', () => {
   const withXp = targetByDate({ ...s, level: 312, xp: 59247 }, '2026-12-30', '2026-12-30');
   assert.equal(withXp.level, 312);
   assert.ok(withXp.perDay < targetByDate(s, '2026-12-30', '2026-12-30').perDay, 'more XP -> smaller quota');
+});
+
+// ---------- donationLog ledger ----------
+
+test('validateState keeps donationLog entries and drops invalid ones', () => {
+  const s = validateState({ ...defaultState('2026-12-30'),
+    donationLog: { '2026-12-30': 160, 'bad': 80, '2026-12-29': -5 } }, '2026-12-30');
+  assert.deepEqual(s.donationLog, { '2026-12-30': 160 });
+});
+
+test('validateState defaults donationLog to {}', () => {
+  assert.deepEqual(validateState(defaultState('2026-12-30'), '2026-12-30').donationLog, {});
+  assert.deepEqual(validateState({ ...defaultState('2026-12-30'), donationLog: 'nope' }, '2026-12-30').donationLog, {});
+  assert.deepEqual(validateState({ ...defaultState('2026-12-30'), donationLog: ['x'] }, '2026-12-30').donationLog, {});
+});
+
+test('recordDonationLog accumulates per day without mutating the input', () => {
+  const s = defaultState('2026-12-30');
+  const a = recordDonationLog(s, '2026-12-30', 80);
+  const b = recordDonationLog(a, '2026-12-30', 80);
+  assert.deepEqual(b.donationLog, { '2026-12-30': 160 });
+  assert.deepEqual(s.donationLog ?? {}, {});
+  assert.equal(a.donationLog['2026-12-30'], 80);
+  // invalid date key or amount is a no-op
+  assert.deepEqual(recordDonationLog(a, 'bad', 80), a);
+  assert.deepEqual(recordDonationLog(a, '2026-12-30', -5), a);
+  assert.deepEqual(recordDonationLog(a, '2026-12-30', 0), a);
+});
+
+// ---------- sourceSplit ----------
+
+test('sourceSplit separates donation log XP from manual log XP', () => {
+  const s = { ...defaultState('2026-12-30'), log: { '2026-12-30': 300 }, donationLog: { '2026-12-30': 80 } };
+  assert.deepEqual(sourceSplit(s, '2026-12-30'), { donation: 80, manual: 220, total: 300 });
+});
+
+test('sourceSplit with no log is all zero and clamps donation to the day total', () => {
+  assert.deepEqual(sourceSplit(defaultState('2026-12-30'), '2026-12-30'), { donation: 0, manual: 0, total: 0 });
+  const over = { ...defaultState('2026-12-30'), log: { '2026-12-30': 100 }, donationLog: { '2026-12-30': 400 } };
+  assert.deepEqual(sourceSplit(over, '2026-12-30'), { donation: 100, manual: 0, total: 100 });
+  // other days are ignored
+  const past = { ...defaultState('2026-12-30'), log: { '2026-12-29': 500 }, donationLog: { '2026-12-29': 80 } };
+  assert.deepEqual(sourceSplit(past, '2026-12-30'), { donation: 0, manual: 0, total: 0 });
 });

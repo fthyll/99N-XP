@@ -12,8 +12,8 @@ Live: **https://vey99n-xp.m-fatihyumna20.workers.dev/** (Cloudflare Worker — d
 |---|---|
 | Ikhtisar | Hero level + progress ke level berikutnya, stat tiles (sisa XP, kuota harian, rata-rata/hari, delta vs rencana, proyeksi level saat deadline, ETA), panel "Hari ini" (input XP cepat), Snapshot Live (API), Grafik Pace (rencana vs aktual, Chart.js) |
 | Log XP | Tambah/edit/hapus XP per tanggal, undo, export/import JSON |
-| Target Level | To-do 92 level (309 → 400) dengan checkbox, item aktif ditandai `.now`, XP per level |
-| Sumber XP | Kalkulator donasi (troop 1 XP/housing, spell 5 XP/housing, siege 30/mesin), persentase kuota harian, rujukan sumber XP |
+| Target Level | Target per tanggal, kalender level bulanan dengan status per hari (Tercapai/Rencana/Tertinggal/Luar periode) + kartu detail saat tanggal diklik, level per hari mengikuti pace |
+| Sumber XP | Kalkulator donasi (troop 1 XP/housing, spell 5 XP/housing, siege 30/mesin), persentase kuota harian, panel "Sisa XP di Game (estimasi)" dari `js/xp-rates.js`, rujukan sumber XP |
 | Pengaturan | Target level, deadline, tanggal mulai, level awal, reset, backup, info sumber data |
 
 XP math uses the Clash of Clans Fandom *Experience* piecewise formulas (`js/xp.js`):
@@ -31,6 +31,13 @@ worker API (/api/player/#9090VYJLJ)
 ```
 
 XP progress per level is **not** exposed by the Clash of Clans API — the tracker keeps the daily XP log in `localStorage` (key `vey99n-xp-v1`) with export/import backup. Live `expLevel` advances the tracker milestone automatically whenever it is ahead of the local level (no button; ignored while above `target`).
+
+UI notes:
+
+- **Kalender detail**: tiap hari punya status (Tercapai / Rencana / Tertinggal / Luar periode) — hari lampau dibandingkan dengan level hasil replay log, hari ini dengan kuota, hari depan dengan pace. Klik tanggal membuka `#calPop`: level rencana, XP tercatat (dengan porsi donasi), XP per level, kumulatif rencana, dan tombol "Isi ke Target per tanggal".
+- **Sumber XP dipisah**: XP donasi otomatis tersimpan per hari di `state.donationLog`, sisanya XP manual di `state.log` — angka "Hari ini" dan grafik donasi jadi satu sumber, bukan dua salinan.
+- **Estimasi sisa XP di game**: `js/xp-rates.js` hanya berisi rate yang benar-benar terdokumentasi (donasi: troop 1, spell 5, siege 30). Rate upgrade bangunan/hero/achievement masih `null` → panel menampilkan "Data XP upgrade belum tersedia", bukan angka tebakan.
+- **Tanggal WIB**: semua tanggal di UI (termasuk judul popover kalender dan kumulatif pace) dibaca sebagai tanggal kalender WIB (Asia/Jakarta), bukan UTC.
 
 ## Dynamic deploy (Cloudflare Worker `vey99n-xp`)
 

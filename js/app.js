@@ -3,6 +3,7 @@
 // All dynamic DOM goes through el()/textContent — never innerHTML.
 import {
   xpNext, totalXP, addXP, undo, setLogEntry, markLevel, pace, donationXP, validateState, defaultState, donationSync, targetByDate,
+  recordDonationLog, sourceSplit,
 } from './xp.js';
 import { freshness } from './freshness.js';
 import { createToaster } from './toast.js';
@@ -12,7 +13,8 @@ import {
   API_BASE, CLOUD_STATE_URL, CLOUD_PLAYER_URL,
   readCloudToken, writeCloudToken, fetchCloudPlayer, pullCloudState, pushCloudState, pushCloudStateOnUnload,
 } from './store.js';
-import { buildSeries, drawPaceChart, destroyPaceChart, drawDonationChart, destroyDonationChart, fmtDateKey } from './charts.js';
+import { buildSeries, drawPaceChart, destroyPaceChart, drawDonationChart, destroyDonationChart, fmtDateKey, fmtDateWIB } from './charts.js';
+import { XP_RATES } from './xp-rates.js';
 
 const VIEWS = ['overview', 'log', 'todo', 'sources'];
 // Public sync token: authorises writes to /api/xp-state (GET stays public; rotate via
@@ -26,8 +28,10 @@ const nf = (n) => numFull.format(Math.round(Number(n) || 0));
 const wibFmt = new Intl.DateTimeFormat('id-ID', {
   timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
 });
+// WIB = UTC+7, no DST: a calendar date labels the same day for the user, so the
+// fixed offset is exact and cannot shift a log entry to the day before.
 const longFmt = new Intl.DateTimeFormat('id-ID', {
-  weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+  weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta',
 });
 const STATUS_CHIP = {
   done: ['ok', 'Target tercapai'],
@@ -35,7 +39,8 @@ const STATUS_CHIP = {
   ontrack: ['ok', 'Sesuai jalur'],
   behind: ['bad', 'Tertinggal'],
 };
-const dateFmt = (key) => fmtDateKey(key, true);
+// Calendar-date labels must not shift a day for WIB users (no UTC conversion).
+const dateFmt = (key) => (typeof fmtDateWIB === 'function' ? fmtDateWIB(key, true) : fmtDateKey(key, true));
 
 let state = null;
 let live = null;            // data/player.json payload (null until loaded / on failure)
@@ -371,10 +376,11 @@ function applyDonationXP() {
     const before = next.level;
     next = addXP(next, res.xp, todayLocal());
     next = { ...next, donationCursor: res.cursor };
+    // provenance stays in the same ledger: donation XP per day lives in state.donationLog
+    next = typeof recordDonationLog === 'function' ? recordDonationLog(next, todayLocal(), res.xp) : next;
     state = next;
     persist();
     const units = Math.round(res.xp / 80);
-    recordDonationXP(todayLocal(), res.xp);
     toast({ text: `Donasi +${nf(units * 72)} → +${nf(res.xp)} XP${state.level > before ? ` · naik ke level ${state.level}!` : ''}`, tone: 'good' });
     return res.xp;
   }
@@ -398,15 +404,31 @@ function readDonationLog() {
   } catch { return []; }
 }
 
-function recordDonationXP(dateKey, xp) {
-  const log = readDonationLog();
-  const hit = log.find((e) => e.date === dateKey);
-  if (hit) hit.xp += xp; else log.push({ date: dateKey, xp });
-  try { localStorage.setItem(DON_LOG_KEY, JSON.stringify(log)); } catch { /* storage blocked */ }
+// One-time migration: fold the legacy vey99n-donation-log into state.donationLog,
+// then drop the old key so the two copies can never disagree again.
+function migrateLegacyDonationLog() {
+  const legacy = readDonationLog();
+  if (!legacy.length) return;
+  try {
+    if (!Object.keys(state.donationLog || {}).length) {
+      // keep the entries in the old key until the first real persist() writes state.donationLog
+      state = { ...state, donationLog: Object.fromEntries(legacy.map((e) => [e.date, e.xp])) };
+      persist();
+    }
+    localStorage.removeItem(DON_LOG_KEY);
+  } catch { /* storage blocked: leave the legacy key in place */ }
 }
 
 function renderDonationLog() {
-  const entries = readDonationLog();
+  // One ledger: donation XP per day comes from state.donationLog (xp.js keeps it
+  // validated). A legacy localStorage key is only read as a fallback when the
+  // state has no donation entries at all, so an old browser is not left blank.
+  const legacy = readDonationLog();
+  const fromState = Object.entries(state.donationLog || {})
+    .filter(([k, v]) => DATE_RE.test(k) && Number(v) > 0)
+    .map(([date, xp]) => ({ date, xp: Math.floor(Number(xp)) }))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const entries = fromState.length ? fromState : legacy;
   const today = todayLocal();
   const todayXP = entries.find((e) => e.date === today)?.xp || 0;
   const total = entries.reduce((a, e) => a + e.xp, 0);
@@ -845,6 +867,76 @@ function parseDay(key) {
   return Date.UTC(y, m - 1, d) / 86400000;
 }
 
+// Status of one calendar day against the plan. Local on purpose: the pure
+// dayStatus() in xp.js is owned by the logic agent, and the calendar must keep
+// rendering while that lands. Replays the log from the baseline for past days.
+//   hit  = reached or passed the plan level · behind = under it
+//   plan = future day · out = outside start..deadline
+function dayStatus(key, today, planLevel, levels) {
+  const st = state;
+  const d = parseDay(key);
+  const t = parseDay(today);
+  const start = parseDay(st.start?.since || today);
+  const end = parseDay(st.deadline || today);
+  if (d < start || d > end) return 'out';
+  if (d > t) return 'plan';
+  const logged = Math.max(0, Math.floor(Number(st.log?.[key]) || 0));
+  if (d === t) {
+    const quota = currentPace().quota;
+    return logged >= quota ? 'hit' : 'behind';
+  }
+  // past day: level reached by replaying the log up to that day
+  let level = Math.floor(Number(st.start?.level) || 1);
+  let xp = 0;
+  for (const [k, v] of Object.entries(st.log || {})) {
+    if (!DATE_RE.test(k) || k > key) continue;
+    const n = Math.floor(Number(v));
+    if (!Number.isFinite(n) || n <= 0) continue;
+    xp += n;
+    while (level < 500 && xp >= xpNext(level)) { xp -= xpNext(level); level += 1; }
+  }
+  const plan = Number.isFinite(planLevel) ? planLevel : (Array.isArray(levels) ? levels.find(Boolean) : null) ?? level;
+  return level >= plan ? 'hit' : 'behind';
+}
+
+const DAY_STATUS_CHIP = { hit: ['ok', 'Tercapai'], plan: ['warn', 'Rencana'], behind: ['bad', 'Tertinggal'], out: ['', 'Luar periode'] };
+
+// The calendar popover: one card for the selected day, built with el() only.
+function renderCalPop(key, info) {
+  const pop = byId('calPop');
+  const body = byId('calPopBody');
+  if (!pop || !body) return;
+  setText('calPopTitle', `${dateFmt(key)} · WIB`);
+  clear(body);
+  const row = (label, value) => el('div', { class: 'row' }, el('span', { text: label }), el('strong', { text: value }));
+  const [tone, label] = DAY_STATUS_CHIP[info.status] || DAY_STATUS_CHIP.out;
+  const logged = Number(state.log?.[key]) || 0;
+  const don = Number(state.donationLog?.[key]) || 0;
+  body.append(
+    row('Level rencana', info.planLevel == null ? '—' : `Level ${info.planLevel}`),
+    row('XP tercatat', logged > 0 ? `${nf(logged)} XP${don ? ` (donasi ${nf(don)})` : ''}` : 'tidak ada log'),
+    row('XP per level', info.needNext ? `${nf(info.needNext)} XP ke level ${(info.planLevel || 0) + 1}` : 'level maksimum'),
+    row('Kumulatif rencana', `${nf(info.planCum)} XP`),
+    row('Kuota harian', `${nf(Math.ceil(info.perDay))} XP/hari`),
+    el('div', { class: 'status' }, el('span', { class: `xp-chip ${tone}`.trim(), text: label })));
+  if (info.status !== 'out') {
+    const btn = el('button', { type: 'button', class: 'xp-btn-primary', text: 'Isi ke Target per tanggal' });
+    btn.addEventListener('click', () => {
+      const input = byId('targetDate');
+      if (input) { input.value = key; renderTargetDate(); }
+      byId('targetDateOut')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+    body.append(btn);
+  }
+  pop.style.display = '';
+  byId('calPopClose')?.focus({ preventScroll: true });
+}
+
+function hideCalPop() {
+  show(byId('calPop'), false);
+  document.querySelectorAll('#calCells .cal-cell.sel').forEach((c) => c.classList.remove('sel'));
+}
+
 function shiftCalMonth(delta) {
   if (!calMonth) calMonth = todayLocal().slice(0, 7);
   const [y, m] = calMonth.split('-').map(Number);
@@ -889,25 +981,32 @@ function renderCalendar() {
     const planned = idx >= 0 && idx < levels.length ? levels[idx] : null;
     const cell = el('div', { class: 'cal-cell' + (inMonth ? '' : ' off') + (key === today ? ' today' : '') });
     cell.append(el('span', { class: 'n', text: String(new Date(dayN * 86400000).getUTCDate()) }));
+    // detail numbers exist for every day, planned or not (outside the window uses the plan window)
+    const needNext = planned !== null && planned < 500 ? xpNext(planned) : 0;
+    const planCum = Math.round(perDay * Math.max(0, idx));
+    const status = dayStatus(key, today, planned, levels);
+    const [tone] = DAY_STATUS_CHIP[status] || DAY_STATUS_CHIP.out;
+    if (tone) cell.classList.add(tone); else cell.classList.add('info');
     if (planned !== null) {
       const rate = idx > 0 ? planned - levels[idx - 1] : 0;
-      cell.classList.add(idx === 0 ? 'ok' : 'warn');
       cell.append(el('span', { class: 'lv', text: `Lv ${planned}` }));
       if (idx > 0) cell.append(el('span', { class: 'rate', text: `${num1.format(rate)} lv/hari` }));
-      // detail: XP needed for the next level at this date, cumulative plan, XP/day
-      const needNext = planned < 500 ? xpNext(planned) : 0;
-      const planCum = Math.round(perDay * idx);
       if (needNext) cell.append(el('span', { class: 'need', text: `${nf(needNext)} XP/lv` }));
       if (idx > 0) cell.append(el('span', { class: 'cum', text: `+${nf(planCum)} XP` }));
-      cell.title = `${dateFmt(key)}: Level ${planned} · ${nf(Math.ceil(perDay))} XP/hari · ${nf(planCum)} XP kumulatif${needNext ? ` · ${nf(needNext)} XP ke level ${planned + 1}` : ''}`;
-      const btn = el('button', { type: 'button', class: 'whole', 'aria-label': `Tanggal ${dateFmt(key)}: target Level ${planned}` });
-      btn.addEventListener('click', () => {
-        const input = byId('targetDate');
-        if (input) { input.value = key; renderTargetDate(); }
-        document.getElementById('targetDateOut')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      });
-      cell.append(btn);
     }
+    const logged = Math.max(0, Math.floor(Number(state.log?.[key]) || 0));
+    const [, statusLabel] = DAY_STATUS_CHIP[status] || DAY_STATUS_CHIP.out;
+    cell.title = `${dateFmt(key)}: ${statusLabel}`
+      + (planned !== null ? ` · Level ${planned} · ${nf(Math.ceil(perDay))} XP/hari · ${nf(planCum)} XP kumulatif` : '')
+      + (needNext ? ` · ${nf(needNext)} XP ke level ${planned + 1}` : '')
+      + (logged > 0 ? ` · log ${nf(logged)} XP` : ' · tidak ada log');
+    const btn = el('button', { type: 'button', class: 'whole', 'aria-label': `Tanggal ${dateFmt(key)}: ${statusLabel}${planned !== null ? `, target Level ${planned}` : ''}, buka detail` });
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#calCells .cal-cell.sel').forEach((c) => c.classList.remove('sel'));
+      cell.classList.add('sel');
+      renderCalPop(key, { status, planLevel: planned, needNext, planCum, perDay });
+    });
+    cell.append(btn);
     cells.append(cell);
   };
 
@@ -930,6 +1029,74 @@ function renderTargetDate() {
   out.textContent = `Per ${dateLabel}: target Level ${info.level}${info.level < 500 ? ` (+${nf(info.xp)} XP menuju ${info.level + 1})` : ''}`
     + ` · rencana ${nf(Math.round(info.planXP))} XP kumulatif`
     + ` · ${info.daysLeft} hari tersisa → ${nf(info.perDay)} XP/hari (dari level ${state.level})`;
+}
+
+// ---------- Sisa XP di Game (estimasi, js/xp-rates.js) ----------
+
+// Only numbers that exist in XP_RATES are shown. A null rate is reported as
+// undocumented, never as 0 or an invented average.
+function renderGameXP() {
+  const host = byId('gameXPOut');
+  if (!host) return;
+  clear(host);
+  const rates = XP_RATES || {};
+  const flat = [];
+  const walk = (prefix, obj) => {
+    if (!obj || typeof obj !== 'object') return;
+    for (const [k, v] of Object.entries(obj)) {
+      if (v && typeof v === 'object') walk(`${prefix}${k}.`, v);
+      else flat.push([`${prefix}${k}`, v]);
+    }
+  };
+  walk('', { buildings: rates.buildings, heroes: rates.heroes, achievements: rates.achievements });
+  const known = flat.filter(([, v]) => Number.isFinite(Number(v)) && v !== null);
+  const unknown = flat.filter(([, v]) => !(Number.isFinite(Number(v)) && v !== null));
+  if (known.length) {
+    host.append(el('p', { class: 'xp-stat-value', text: `≈ ${nf(known.reduce((a, [, v]) => a + Number(v), 0))} XP tersisa` }));
+  } else {
+    host.append(
+      el('p', { class: 'xp-stat-value', text: 'Data XP upgrade belum tersedia' }),
+      el('p', { class: 'xp-form-hint', text: `${unknown.length} nilai rate (bangunan, hero, achievement) belum terdokumentasi resmi.` }));
+  }
+  const don = rates.donation || {};
+  host.append(el('p', { class: 'xp-form-hint', text: `Donasi terdokumentasi: troop ${don.troop ?? '—'} XP/housing · spell ${don.spells ?? don.spell ?? '—'} XP/housing · siege ${don.siege ?? '—'} XP/unit.` }));
+  if (rates.source) {
+    host.append(el('p', { class: 'xp-form-hint' },
+      el('a', { href: rates.source, target: '_blank', rel: 'noopener noreferrer', text: 'Sumber: Fandom — Experience' })));
+  }
+}
+
+// ---------- Pembagian Sumber XP (task 3 UI) ----------
+
+// Uses xp.js sourceSplit when it is exported; the local fallback keeps the panel
+// honest (donation clamped to today's log, rest = manual) until it is.
+function localSplit(s, today) {
+  const total = Math.max(0, Math.floor(Number(s?.log?.[today]) || 0));
+  const donation = Math.min(total, Math.max(0, Math.floor(Number(s?.donationLog?.[today]) || 0)));
+  return { donation, manual: total - donation, total };
+}
+
+function renderSourceSplit(info) {
+  const grid = byId('sourceSplitGrid');
+  if (!grid) return;
+  const today = todayLocal();
+  const split = typeof sourceSplit === 'function' ? sourceSplit(state, today) : localSplit(state, today);
+  const chip = byId('sourceSplitChip');
+  if (chip) {
+    chip.className = `xp-chip ${split.total > 0 ? 'ok' : ''}`.trim();
+    chip.textContent = split.total > 0 ? `hari ini ${nf(split.total)} XP` : 'belum ada XP hari ini';
+  }
+  clear(grid);
+  grid.append(
+    statTile('Donasi otomatis', nf(split.donation), 'dari API donasi (72 → 80 XP)'),
+    statTile('Manual', nf(split.manual), 'entri log / kalkulator'),
+    statTile('Total hari ini', nf(split.total), `kuota ${nf(Math.ceil(info.quota))} XP`));
+  const pct = split.total > 0 ? (split.donation / split.total) * 100 : 0;
+  const bar = byId('sourceSplitBar');
+  if (bar) bar.style.setProperty('--pct', `${pct.toFixed(1)}%`);
+  setText('sourceSplitNote', split.total > 0
+    ? `${Math.round(pct)}% XP hari ini dari donasi otomatis · sisa ${nf(split.manual)} XP manual.`
+    : 'Belum ada XP tercatat hari ini — donasi otomatis dan entri manual akan muncul di sini.');
 }
 
 // ---------- Sumber XP ----------
@@ -1172,6 +1339,7 @@ function render() {
   const info = pace(state, state.target, state.deadline, today, state.log, state.start.since);
   renderHero(info);
   renderStats(info);
+  renderSourceSplit(info);
   renderLive();
   renderHistory();
   renderChart(today);
@@ -1180,6 +1348,7 @@ function render() {
   renderTargetDate();
   renderCalc(info);
   renderDonationLog();
+  renderGameXP();
   renderSettings(today);
   const logDate = byId('logDate');
   if (logDate && !logDate.value) { logDate.value = today; }
@@ -1227,8 +1396,10 @@ function bindStaticEvents() {
   byId('calcLogBtn')?.addEventListener('click', logDonation);
 
   byId('targetDate')?.addEventListener('input', renderTargetDate);
-  byId('calPrev')?.addEventListener('click', () => shiftCalMonth(-1));
-  byId('calNext')?.addEventListener('click', () => shiftCalMonth(1));
+  byId('calPrev')?.addEventListener('click', () => { hideCalPop(); shiftCalMonth(-1); });
+  byId('calNext')?.addEventListener('click', () => { hideCalPop(); shiftCalMonth(1); });
+  byId('calPopClose')?.addEventListener('click', hideCalPop);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideCalPop(); });
   byId('settingsForm')?.addEventListener('submit', applySettings);
   byId('settingsForm')?.addEventListener('input', (e) => {
     if (e.target?.dataset) e.target.dataset.dirty = '1';
@@ -1283,6 +1454,7 @@ async function init() {
   const today = todayLocal();
   const loaded = loadState(today);
   state = loaded.state;
+  migrateLegacyDonationLog();
   lastSavedAt = loaded.savedAt;
   bindStaticEvents();
   const logDate = byId('logDate');

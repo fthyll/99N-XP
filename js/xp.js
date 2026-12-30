@@ -307,11 +307,12 @@ export function validateState(obj, today) {
   const donationCursor = obj.donationCursor !== null && obj.donationCursor !== undefined
     && Number.isFinite(Number(obj.donationCursor)) && Number(obj.donationCursor) >= 0
     ? Math.floor(Number(obj.donationCursor)) : null;
+  const donationLog = normalizeLog(obj.donationLog);
   return derive({ version: 1,
     name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'VEYx99N',
     tag: typeof obj.tag === 'string' && obj.tag.trim() ? obj.tag.trim() : '#9090VYJLJ',
     level, xp: 0, target, start: { level: startLevel, since }, deadline, log, history, milestones,
-    donationCursor, manualLevel: startLevel, computedFrom: 'manual' });
+    donationCursor, donationLog, manualLevel: startLevel, computedFrom: 'manual' });
 }
 
 export const migrate = (obj, today) => validateState(obj, today);
@@ -320,7 +321,28 @@ export function defaultState(today) {
   const t = dayNum(today) !== null ? today : todayLocal();
   return { version: 1, name: 'VEYx99N', tag: '#9090VYJLJ', level: 308, manualLevel: 308, xp: 0, target: 400,
     start: { level: 308, since: t }, deadline: dateStr(dayNum(t) + 30), log: {}, history: [], milestones: [],
-    donationCursor: null, computedFrom: 'manual' };
+    donationCursor: null, donationLog: {}, computedFrom: 'manual' };
+}
+
+// ---------- donation provenance (per-day donation XP inside state) ----------
+
+/** NEW state with donationLog[dateKey] += xp. No-op (same state) for a bad key or non-positive amount. */
+export function recordDonationLog(state, dateKey, xp) {
+  const s = state || {};
+  if (dayNum(dateKey) === null) return s;
+  const n = intOf(xp);
+  if (n === null || n <= 0) return s;
+  const prev = Math.max(0, intOf(s.donationLog?.[dateKey]) ?? 0);
+  return { ...s, donationLog: { ...(s.donationLog || {}), [dateKey]: prev + n } };
+}
+
+/** Today's logged XP split by source: { donation, manual, total }. donation is clamped to the day's log. */
+export function sourceSplit(state, today) {
+  const s = state || {};
+  const day = dayNum(today) !== null ? today : todayLocal();
+  const total = Math.max(0, intOf(s.log?.[day]) ?? 0);
+  const donation = Math.min(total, Math.max(0, intOf(s.donationLog?.[day]) ?? 0));
+  return { donation, manual: total - donation, total };
 }
 
 // ---------- donation → XP rule (auto) ----------

@@ -2945,3 +2945,30 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
 .cal-cell .cum { font-size: 9.5px; color: rgb(var(--gold-text, 140 100 20)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-cell { min-height: 88px; }
 @media (max-width: 767px) { .cal-cell { min-height: 64px; } .cal-cell .need, .cal-cell .cum { display: none; } }
+
+/* Day status: left border tone (ok/warn/bad) + info for days outside the plan window. */
+.cal-cell.info { border-left: 3px solid rgb(var(--rim) / .7); opacity: .6; }
+.cal-cell.sel { outline: 2px dashed rgb(var(--accent-gold)); outline-offset: -2px; }
+.cal-cell button.whole:focus-visible { outline: 2px solid rgb(var(--accent-gold)); outline-offset: -3px; }
+
+/* Day detail popover: parchment card pinned under the grid, inside .cal-wrap. */
+.cal-wrap { position: relative; overflow: visible; }
+.cal-pop {
+    position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 5;
+    max-width: 320px; padding: 10px 12px 12px;
+    background: rgb(var(--bg-elevated, var(--bg-card))); color: rgb(var(--text-primary));
+    border: 2px solid rgb(var(--rim) / .8); border-radius: var(--r-md, 10px);
+    box-shadow: var(--shadow-lg, 0 12px 32px rgb(0 0 0 / .35));
+    font-size: 12.5px; line-height: 1.45;
+}
+.cal-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.cal-pop-head strong { font-size: 13.5px; color: rgb(var(--gold-text, 140 100 20)); }
+.cal-pop-close { border: 1px solid rgb(var(--rim) / .6); background: transparent; color: inherit; border-radius: 6px; min-width: 26px; min-height: 26px; cursor: pointer; font-size: 15px; line-height: 1; }
+.cal-pop-close:hover { background: rgb(var(--bg-hover, 0 0 0) / .2); }
+.cal-pop-body { display: grid; gap: 3px; }
+.cal-pop-body .row { display: flex; justify-content: space-between; gap: 10px; }
+.cal-pop-body .row span:first-child { opacity: .75; }
+.cal-pop-body .row strong { font-variant-numeric: tabular-nums; }
+.cal-pop-body .status { margin-top: 4px; }
+.cal-pop-body .xp-btn-primary { margin-top: 8px; justify-self: start; }
+@media (max-width: 767px) { .cal-pop { left: 8px; right: 8px; bottom: 8px; max-width: none; } }

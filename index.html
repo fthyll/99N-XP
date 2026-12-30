@@ -129,6 +129,18 @@
 
           <div class="panel p-3 md:p-6">
             <div class="panel-head">
+              <h2>Pembagian Sumber XP</h2>
+              <span id="sourceSplitChip" class="xp-chip">hari ini</span>
+            </div>
+            <dl id="sourceSplitGrid" class="xp-stats" aria-label="XP hari ini menurut sumber"></dl>
+            <div class="xp-bar" role="img" aria-label="Bar porsi XP donasi dibanding manual hari ini" style="margin-top:10px">
+              <span id="sourceSplitBar" class="xp-bar-fill" style="--pct:0%"></span>
+            </div>
+            <p id="sourceSplitNote" class="xp-form-hint mt-2">Donasi otomatis vs entri manual untuk hari ini.</p>
+          </div>
+
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head">
               <h2>Snapshot Live</h2>
               <span id="liveChip" class="xp-chip">Memuat…</span>
             </div>
@@ -296,10 +308,17 @@
                 <span class="cal-dayname" aria-hidden="true">Sen</span><span class="cal-dayname" aria-hidden="true">Sel</span><span class="cal-dayname" aria-hidden="true">Rab</span><span class="cal-dayname" aria-hidden="true">Kam</span><span class="cal-dayname" aria-hidden="true">Jum</span><span class="cal-dayname" aria-hidden="true">Sab</span><span class="cal-dayname" aria-hidden="true">Min</span>
                 <div id="calCells" class="cal-cells"></div>
               </div>
-              <div class="cal-legend">
-                <span class="xp-chip ok">Tercapai</span><span class="xp-chip warn">Rencana</span><span class="xp-chip bad">Lewat rencana</span><span class="xp-chip">Luar periode</span>
+              <div id="calPop" class="cal-pop" role="dialog" aria-labelledby="calPopTitle" style="display:none">
+                <div class="cal-pop-head">
+                  <strong id="calPopTitle">Detail hari</strong>
+                  <button type="button" id="calPopClose" class="cal-pop-close" aria-label="Tutup detail hari">×</button>
+                </div>
+                <div id="calPopBody" class="cal-pop-body"></div>
               </div>
-              <p class="xp-form-hint">Level per hari mengikuti pace (sisa XP ÷ hari tersisa); biaya naik 1.000 XP per level sehingga level/hari menurun. Klik tanggal untuk melihat detail di kolom Target per tanggal.</p>
+              <div class="cal-legend">
+                <span class="xp-chip ok">Tercapai</span><span class="xp-chip warn">Rencana</span><span class="xp-chip bad">Tertinggal</span><span class="xp-chip">Luar periode</span>
+              </div>
+              <p class="xp-form-hint">Level per hari mengikuti pace (sisa XP ÷ hari tersisa); biaya naik 1.000 XP per level sehingga level/hari menurun. Klik tanggal untuk detail hari (XP tercatat, XP per level, kumulatif rencana) dan tombol isi target per tanggal.</p>
             </div>
           </div>
         </section>
@@ -350,6 +369,14 @@
               <strong>Belum ada XP dari donasi</strong>
               <p>XP otomatis tercatat saat donasi API bertambah kelipatan 72 selama halaman dibuka.</p>
             </div>
+          </div>
+          <div class="panel p-3 md:p-6">
+            <div class="panel-head">
+              <h2>Sisa XP di Game (estimasi)</h2>
+              <span class="xp-chip">estimasi</span>
+            </div>
+            <div id="gameXPOut" class="bg-inset grid gap-1" style="padding:12px" role="status" aria-live="polite">Memuat…</div>
+            <p class="xp-form-hint mt-2">Nilai XP per bangunan/hero/achievement hanya ditampilkan bila ada sumber resmi (<code>js/xp-rates.js</code>); angka yang tidak terdokumentasi dibiarkan kosong, bukan ditebak.</p>
           </div>
           <div class="panel p-3 md:p-6">
             <div class="panel-head"><h2>Sumber XP Lainnya</h2></div>

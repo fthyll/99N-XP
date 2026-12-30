@@ -27,6 +27,17 @@ export function fmtDateKey(key, long = false) {
   return n === null ? String(key ?? '') : (long ? dateFmt : shortFmt).format(new Date(n * DAY));
 }
 
+/**
+ * Same output as fmtDateKey but pinned to WIB: the 'YYYY-MM-DD' calendar date is shown as-is,
+ * never shifted to the previous day for a UTC+7 user.
+ */
+export function fmtDateWIB(key, long = false) {
+  const n = dayNum(key);
+  if (n === null) return String(key ?? '');
+  const iso = new Date(n * DAY).toISOString();
+  return (long ? dateFmt : shortFmt).format(new Date(`${iso.slice(0, 10)}T12:00:00+07:00`));
+}
+
 // Triplet vars ("240 186 48") need rgb(); a finished colour passes through.
 const tok = (name) => {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();

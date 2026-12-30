@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -109,7 +109,31 @@ test('settings/overview/log/todo/sources hooks are present in markup', () => {
     'historyChip', 'historyHost', 'historyEmpty', 'historyEmptyTitle',
     'logForm', 'logHost', 'logEmpty', 'undoBtn', 'importFile',
     'todoCount', 'calCells', 'targetDate', 'targetDateOut',
+    'calPop', 'calPopTitle', 'calPopBody', 'calPopClose', 'gameXPOut',
     'calcForm', 'calcTroops', 'calcSpells', 'calcSieges', 'calcLogBtn',
     'setTarget', 'setDeadline', 'setStart', 'setStartLevel', 'resetBtn', 'savedAtText',
   ]) assert.ok(ids.has(id), `missing #${id}`);
+});
+
+test('xp-rates.js: imported by app, sourced, and no undocumented rate invented', async () => {
+  assert.ok(app.includes("from './xp-rates.js'"), 'app.js must import xp-rates.js');
+  assert.ok(existsSync(path.join(root, 'js/xp-rates.js')), 'missing js/xp-rates.js');
+  const { XP_RATES } = await import(pathToFileURL(path.join(root, 'js/xp-rates.js')).href);
+  assert.ok(XP_RATES && typeof XP_RATES === 'object', 'XP_RATES must be an object');
+  assert.match(String(XP_RATES.source), /^https?:\/\//, 'XP_RATES.source must be a URL');
+  assert.deepEqual(XP_RATES.donation, { troop: 1, spell: 5, siege: 30 }, 'documented donation rates');
+  assert.ok(Array.isArray(XP_RATES.notes) && XP_RATES.notes.some((n) => /tidak terdokumentasi/i.test(n)),
+    'notes must say upgrade XP is undocumented');
+  // Every leaf is either a finite number or an explicit null (a guess would be a number without a source).
+  const leaves = [];
+  const walk = (obj) => {
+    for (const v of Object.values(obj)) {
+      if (v && typeof v === 'object') walk(v);
+      else leaves.push(v);
+    }
+  };
+  walk({ buildings: XP_RATES.buildings, heroes: XP_RATES.heroes, achievements: XP_RATES.achievements });
+  assert.ok(leaves.length > 0, 'rate groups must not be empty');
+  for (const v of leaves) assert.ok(v === null || Number.isFinite(v), `rate must be a number or null, got ${v}`);
+  assert.ok(leaves.some((v) => v === null), 'undocumented rates stay null instead of invented numbers');
 });
