@@ -2924,3 +2924,17 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
 .cal-cell.bad { border-left: 3px solid rgb(var(--accent-red, 239 68 68)); }
 .cal-legend { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 12px 10px; }
 @media (max-width: 767px) { .cal-cell { min-height: 58px; padding: 3px; } .cal-cell .rate { display: none; } .cal-cell .lv { font-size: 11px; } }
+
+
+/* ===== Roomier page rhythm (comment: 'kasih jarak semua') ===== */
+.content--roomy { padding-top: 24px; padding-bottom: 64px; }
+.content--roomy .stack > * + * { margin-top: 24px; }
+.content--roomy .panel { padding: 20px; }
+.content--roomy .panel-head { margin-bottom: 12px; }
+.content--roomy .xp-form-row { gap: 14px; }
+@media (min-width: 768px) {
+  .content--roomy { padding-top: 32px; padding-bottom: 80px; }
+  .content--roomy .stack > * + * { margin-top: 28px; }
+  .content--roomy .panel { padding: 28px; }
+}
+.xp-log-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 6px 10px; border: 1px solid rgb(var(--rim) / .35); border-radius: 8px; background: rgb(var(--bg-card) / .5); font-size: 12.5px; }

@@ -107,7 +107,7 @@ test('settings/overview/log/todo/sources hooks are present in markup', () => {
     'liveChip', 'liveFetched', 'liveStats', 'liveFail', 'liveRetry', 'paceChart', 'paceTable',
     'historyChip', 'historyHost', 'historyEmpty', 'historyEmptyTitle',
     'logForm', 'logHost', 'logEmpty', 'undoBtn', 'importFile',
-    'todoList', 'todoBar', 'todoCount',
+    'todoCount', 'calCells', 'targetDate', 'targetDateOut',
     'calcForm', 'calcTroops', 'calcSpells', 'calcSieges', 'calcLogBtn',
     'setTarget', 'setDeadline', 'setStart', 'setStartLevel', 'resetBtn', 'savedAtText',
   ]) assert.ok(ids.has(id), `missing #${id}`);

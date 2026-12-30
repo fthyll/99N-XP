@@ -12,7 +12,7 @@ import {
   API_BASE, CLOUD_STATE_URL, CLOUD_PLAYER_URL,
   readCloudToken, writeCloudToken, fetchCloudPlayer, pullCloudState, pushCloudState, pushCloudStateOnUnload,
 } from './store.js';
-import { buildSeries, drawPaceChart, destroyPaceChart, fmtDateKey } from './charts.js';
+import { buildSeries, drawPaceChart, destroyPaceChart, drawDonationChart, destroyDonationChart, fmtDateKey } from './charts.js';
 
 const VIEWS = ['overview', 'log', 'todo', 'sources', 'settings'];
 // Public sync token: authorises writes to /api/xp-state (GET stays public; rotate via
@@ -374,12 +374,61 @@ function applyDonationXP() {
     state = next;
     persist();
     const units = Math.round(res.xp / 80);
+    recordDonationXP(todayLocal(), res.xp);
     toast({ text: `Donasi +${nf(units * 72)} → +${nf(res.xp)} XP${state.level > before ? ` · naik ke level ${state.level}!` : ''}`, tone: 'good' });
     return res.xp;
   }
   state = next;
   persist();
   return 0;
+}
+
+// ---------- donation XP log (per day, local) ----------
+
+const DON_LOG_KEY = 'vey99n-donation-log';
+
+function readDonationLog() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DON_LOG_KEY) || '[]');
+    return Array.isArray(raw)
+      ? raw.filter((e) => e && DATE_RE.test(e.date) && Number.isFinite(Number(e.xp)))
+        .map((e) => ({ date: e.date, xp: Math.max(0, Math.floor(Number(e.xp))) }))
+        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+      : [];
+  } catch { return []; }
+}
+
+function recordDonationXP(dateKey, xp) {
+  const log = readDonationLog();
+  const hit = log.find((e) => e.date === dateKey);
+  if (hit) hit.xp += xp; else log.push({ date: dateKey, xp });
+  try { localStorage.setItem(DON_LOG_KEY, JSON.stringify(log)); } catch { /* storage blocked */ }
+}
+
+function renderDonationLog() {
+  const entries = readDonationLog();
+  const today = todayLocal();
+  const todayXP = entries.find((e) => e.date === today)?.xp || 0;
+  const total = entries.reduce((a, e) => a + e.xp, 0);
+  const chip = byId('donLogChip');
+  if (chip) {
+    chip.className = `xp-chip ${todayXP > 0 ? 'ok' : ''}`.trim();
+    chip.textContent = `Hari ini +${nf(todayXP)} XP · total ${nf(total)} XP`;
+  }
+  const has = entries.length > 0;
+  show(byId('donLogEmpty'), !has);
+  const list = byId('donLogList');
+  if (list) {
+    clear(list);
+    for (const e of [...entries].reverse().slice(0, 10)) {
+      list.append(el('div', { class: 'xp-log-line' },
+        el('span', { text: dateFmt(e.date) }),
+        el('strong', { text: `+${nf(e.xp)} XP` }),
+        el('span', { class: 'xp-form-hint', text: `${nf(Math.round(e.xp / 80))} × 72 donasi` })));
+    }
+  }
+  const canvas = byId('donationChart');
+  if (canvas && globalThis.Chart) drawDonationChart(canvas, entries);
 }
 
 // ---------- stats ----------
@@ -763,51 +812,6 @@ function doUndo() {
 
 // ---------- Target Level ----------
 
-function toggleLevel(level, checked) {
-  const before = state.level;
-  commit(markLevel(state, level, checked));
-  if (checked) {
-    toast({ text: state.level >= level ? `Naik ke level ${state.level}!` : `Level ${level} ditandai.`, tone: 'good' });
-  } else if (state.level >= level) {
-    toast({ text: `Level ${level} tetap tercapai dari log XP.`, tone: 'info' });
-  } else {
-    toast({ text: `Level ${level} dibatalkan${state.level < before ? ` · kembali ke level ${state.level}` : ''}.`, tone: 'info' });
-  }
-}
-
-function renderTodo() {
-  const list = byId('todoList');
-  clear(list);
-  const startL = Math.floor(Number(state.start?.level) || 1);
-  const target = Math.floor(Number(state.target) || 500);
-  const total = Math.max(0, target - startL);
-  const doneCount = Math.max(0, Math.min(target, state.level) - startL);
-  setText('todoCount', `${doneCount} / ${total} level selesai`);
-  const pct = total > 0 ? (doneCount / total) * 100 : 0;
-  const fill = byId('todoBarFill');
-  if (fill) fill.style.setProperty('--pct', `${pct.toFixed(1)}%`);
-  const bar = byId('todoBar');
-  if (bar) bar.setAttribute('aria-valuenow', String(Math.round(pct)));
-  show(byId('todoWrap'), total > 0);
-  show(byId('todoEmpty'), total <= 0);
-  if (total <= 0 || !list) return;
-
-  const frag = document.createDocumentFragment();
-  for (let L = startL + 1; L <= target; L++) {
-    const checked = state.level >= L;
-    const cb = el('input', { type: 'checkbox', 'aria-label': `Tandai selesai: naik ke level ${L}` });
-    cb.checked = checked;
-    cb.addEventListener('change', () => toggleLevel(L, cb.checked));
-    const cls = ['xp-todo-item', checked ? 'done' : '', L === state.level + 1 ? 'now' : ''].filter(Boolean).join(' ');
-    frag.append(el('li', { class: cls },
-      el('label', { class: 'xp-todo-label' }, cb, el('span', { class: 'xp-todo-text', text: `Naik ke Level ${L}` })),
-      el('span', { class: 'xp-todo-meta', text: `butuh ${nf(xpNext(L - 1))} XP` })));
-  }
-  list.append(frag);
-  renderCalendar();
-  renderTargetDate();
-}
-
 let calMonth = null;   // 'YYYY-MM' shown in the level calendar (null = current month)
 
 // Project level day by day from today at the current pace; cache per render.
@@ -1146,8 +1150,10 @@ function render() {
   renderHistory();
   renderChart(today);
   renderLog();
-  renderTodo();
+  renderCalendar();
+  renderTargetDate();
   renderCalc(info);
+  renderDonationLog();
   renderSettings(today);
   const logDate = byId('logDate');
   if (logDate && !logDate.value) { logDate.value = today; }
@@ -1176,6 +1182,7 @@ function bindStaticEvents() {
     if (!next || document.documentElement.dataset.theme === next) return;
     document.documentElement.dataset.theme = next;
     renderChart(todayLocal());
+    renderDonationLog();
   });
 
   byId('liveRetry')?.addEventListener('click', retryLive);

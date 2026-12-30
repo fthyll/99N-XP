@@ -159,3 +159,55 @@ export function drawPaceChart(canvas, series) {
   });
   return true;
 }
+
+// ---------- Sumber XP: daily donation-XP log ----------
+
+let donationChart = null;
+
+export function destroyDonationChart() {
+  if (donationChart) { donationChart.destroy(); donationChart = null; }
+}
+
+/**
+ * Bar chart of the XP earned per day from Clan XP refreshes (donation rule).
+ * `entries` = [{ date: 'YYYY-MM-DD', xp }] ascending.
+ */
+export function drawDonationChart(canvas, entries) {
+  destroyDonationChart();
+  const Ctor = globalThis.Chart;
+  if (!canvas || typeof Ctor !== 'function') return false;
+  const th = chartTheme();
+  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const tickFont = { family: CHART_FONT, size: 11 };
+  const rows = (entries || []).slice(-30);
+  donationChart = new Ctor(canvas, {
+    type: 'bar',
+    data: {
+      labels: rows.map((e) => e.date),
+      datasets: [{
+        label: 'XP dari donasi', data: rows.map((e) => e.xp),
+        backgroundColor: th.actualFill, borderColor: th.actual, borderWidth: 2, borderRadius: 6,
+      }],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: reduced ? false : { duration: 250 },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: th.tipBg, borderColor: th.tipRim, borderWidth: 1, cornerRadius: 10, padding: 10,
+          titleColor: th.tipInk, bodyColor: th.tipInk,
+          titleFont: { ...tickFont, weight: 'bold' }, bodyFont: { ...tickFont, size: 12 },
+          callbacks: {
+            title: (items) => (items?.length ? fmtDateKey(rows[items[0].dataIndex].date, true) : ''),
+            label: (item) => `+${numFull.format(Math.round(item.parsed.y))} XP dari donasi`,
+          },
+        },
+      },
+      scales: {
+        x: { grid: { display: false }, border: { color: th.line }, ticks: { color: th.tick, maxTicksLimit: 8, autoSkip: true, font: tickFont, callback: function (v) { return fmtDateKey(this.getLabelForValue(v), false); } } },
+        y: { beginAtZero: true, grid: { color: th.line }, border: { color: th.line }, ticks: { color: th.tick, maxTicksLimit: 5, font: tickFont, callback: compact } },
+      },
+    },
+  });
+  return true;
+}
