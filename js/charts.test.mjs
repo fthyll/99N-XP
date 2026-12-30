@@ -15,3 +15,14 @@ test('fmtDateWIB keeps the day for every month boundary and bad input falls thro
   assert.equal(fmtDateWIB('nope'), 'nope');
   assert.equal(fmtDateWIB(undefined), '');
 });
+
+test('buildPlayerHistorySeries makes chronological daily metric series', async () => {
+  const { buildPlayerHistorySeries } = await import('./charts.js');
+  const rows = [
+    { date: '2026-12-30', expLevel: 314, trophies: 531, donations: 20 },
+    { date: '2026-12-28', expLevel: 313, trophies: 500, donations: 10 },
+    { date: 'bad', expLevel: 300 },
+  ];
+  assert.deepEqual(buildPlayerHistorySeries(rows, 'expLevel'), { labels: ['2026-12-28', '2026-12-30'], values: [313, 314], metric: 'expLevel' });
+  assert.deepEqual(buildPlayerHistorySeries(rows, 'donations'), { labels: ['2026-12-28', '2026-12-30'], values: [10, 20], metric: 'donations' });
+});
