@@ -104,58 +104,6 @@ export function destroyPaceChart() {
   if (chart) { chart.destroy(); chart = null; }
 }
 
-export const HISTORY_METRICS = {
-  expLevel: { label: 'Level', axis: 'Level' },
-  trophies: { label: 'Piala', axis: 'Piala' },
-  donations: { label: 'Donasi', axis: 'Donasi' },
-  warStars: { label: 'War Stars', axis: 'War Stars' },
-  clanCapitalContributions: { label: 'Kontribusi Ibu Kota', axis: 'Kontribusi' },
-};
-
-export function buildPlayerHistorySeries(rows, metric = 'expLevel') {
-  if (!Array.isArray(rows) || !HISTORY_METRICS[metric]) return null;
-  const byDate = new Map();
-  for (const row of rows) {
-    const key = String(row?.date ?? '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
-    const value = Number(row[metric]);
-    if (!Number.isFinite(value)) continue;
-    byDate.set(key, value);
-  }
-  const labels = [...byDate.keys()].sort();
-  return { labels, values: labels.map((key) => byDate.get(key)), metric };
-}
-
-export function drawPlayerHistoryChart(canvas, series, metric = series?.metric) {
-  const Ctor = globalThis.Chart;
-  if (!canvas || !series || !HISTORY_METRICS[metric] || typeof Ctor !== 'function') return false;
-  const meta = HISTORY_METRICS[metric];
-  const number = new Intl.NumberFormat('id-ID');
-  const chart = new Ctor(canvas, {
-    type: 'line',
-    data: { labels: series.labels, datasets: [{
-      label: meta.label, data: series.values, borderColor: tok('--gold'), backgroundColor: tokA('--accent-gold', 0.18),
-      borderWidth: 2, pointRadius: 3, pointHoverRadius: 5, pointBackgroundColor: tok('--gold'),
-      pointBorderColor: tok('--panel'), tension: 0.15, fill: true,
-    }] },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      animation: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? false : { duration: 250 },
-      interaction: { mode: 'index', intersect: false },
-      plugins: { legend: { display: false }, tooltip: {
-        backgroundColor: tok('--panel'), borderColor: tok('--border-strong'), borderWidth: 1,
-        titleColor: tok('--text-primary'), bodyColor: tok('--text-primary'),
-        callbacks: { title: (items) => items?.length ? fmtDateWIB(series.labels[items[0].dataIndex], true) : '', label: (item) => `${meta.label}: ${number.format(item.parsed.y)}` },
-      } },
-      scales: {
-        x: { grid: { color: tokA('--border', 0.3) }, ticks: { color: tok('--text-secondary'), maxTicksLimit: 7, maxRotation: 0, callback(value) { return fmtDateKey(this.getLabelForValue(value)); } } },
-        y: { beginAtZero: metric !== 'expLevel', grid: { color: tokA('--border', 0.3) }, ticks: { color: tok('--text-secondary'), maxTicksLimit: 6, callback: (v) => number.format(v) }, title: { display: true, text: meta.axis, color: tok('--text-secondary') } },
-      },
-    },
-  });
-  return chart;
-}
-
 /** Draw (or redraw) the pace chart on `canvas`. False when Chart.js is absent. */
 export function drawPaceChart(canvas, series) {
   destroyPaceChart();
