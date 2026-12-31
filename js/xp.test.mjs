@@ -4,7 +4,7 @@ import {
   xpNext, totalXP, remainingXP, daysLeft, dailyQuota, pace,
   addXP, undo, setLogEntry, markLevel, donationXP, sourceBreakdown,
   validateState, migrate, defaultState,
-  donationSync, DONATION_STEP, DONATION_XP,
+  donationSync, isDonationReset, DONATION_STEP, DONATION_XP,
   targetByDate, levelAtTotalXP,
   recordDonationLog, sourceSplit,
   reconcileDonationCursor,
@@ -506,6 +506,15 @@ test('donationSync: multi units and custom step/xp', () => {
 
 test('donationSync: season reset (donations < cursor) re-baselines with no negative XP', () => {
   assert.deepEqual(donationSync(10, 500), { xp: 0, cursor: 10 });
+});
+
+test('isDonationReset only accepts large drops, not stale snapshot dips', () => {
+  assert.equal(isDonationReset(912775, 893724), false);
+  assert.equal(isDonationReset(912775, 400000), true);
+  assert.equal(isDonationReset(912775, 0), true);
+  assert.equal(isDonationReset(0, 10), false);
+  assert.equal(isDonationReset(null, 10), false);
+  assert.equal(isDonationReset(100, 101), false);
 });
 
 test('donationSync: invalid input returns null', () => {

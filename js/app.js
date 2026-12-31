@@ -2,7 +2,7 @@
 // XP math lives in js/xp.js; this module only renders state + wires events.
 // All dynamic DOM goes through el()/textContent — never innerHTML.
 import {
-  xpNext, totalXP, levelAtTotalXP, addXP, undo, setLogEntry, markLevel, pace, donationXP, validateState, defaultState, donationSync, targetByDate,
+  xpNext, totalXP, levelAtTotalXP, addXP, undo, setLogEntry, markLevel, pace, donationXP, validateState, defaultState, donationSync, isDonationReset, targetByDate,
   recordDonationLog, sourceSplit, reconcileDonationCursor,
 } from './xp.js';
 import { freshness } from './freshness.js';
@@ -513,17 +513,23 @@ function applyLiveLevel() {
 // today's log. Baseline is set on first sight (no retro XP); a season reset
 // (donations < cursor) just re-baselines. Remainder <72 is carried forward.
 function applyDonationXP() {
+  // The committed JSON snapshot can be hours behind the live worker. Never let
+  // fallback data move the donation high-water mark or trigger a reset.
+  if (live?.live === false) return 0;
   const d = Math.floor(Number(live?.player?.donations));
   if (!Number.isFinite(d)) return 0;
 
   const previousCursor = Number(state.donationCursor);
-  const donationReset = Number.isFinite(previousCursor)
-    && previousCursor >= 0
-    && d < previousCursor;
+  const hasCursor = Number.isFinite(previousCursor) && previousCursor > 0;
+  const plausibleReset = isDonationReset(state.donationCursor, d);
+  // A small backwards move is a stale read, not a season reset. Keep the
+  // current cursor and wait for a newer live value.
+  if (hasCursor && d < previousCursor && !plausibleReset) return 0;
 
   const res = donationSync(d, state.donationCursor);
   if (!res) return 0;
   if (state.donationCursor === res.cursor && res.xp === 0) return 0;
+  const donationReset = plausibleReset && res.cursor < previousCursor;
 
   let next = { ...state, donationCursor: res.cursor };
   if (res.xp > 0) {
@@ -1228,7 +1234,7 @@ function renderCalendar() {
     cell.title = `${dateFmt(key)}: ${statusLabel} · Level ${planned} · +${nf(perDay)} XP/hari`
       + (logged > 0 ? ` · log ${nf(logged)} XP` : '');
 
-    const dayInfo = { status, planLevel: planned, needNext, planCum, perDay };
+    const dayInfo = { status, planLevel: planned, projectedXp: projected.xp, needNext, planCum, perDay };
     calDayInfo.set(key, dayInfo);
     const btn = el('button', {
       type: 'button',
@@ -1261,10 +1267,15 @@ function renderTargetDate() {
   input.max = state.deadline;
   if (!input.value) input.value = today;
   const info = targetByDate(state, input.value, today);
+  const calendarInfo = calDayInfo.get(info.date);
+  const level = calendarInfo?.planLevel ?? info.level;
+  const xpIntoLevel = calendarInfo?.projectedXp ?? info.xp;
+  const planXP = calendarInfo?.planCum ?? info.planXP;
+  const perDay = calendarInfo?.perDay ?? info.perDay;
   const dateLabel = dateFmt(info.date);
-  out.textContent = `Per ${dateLabel}: target Level ${info.level}${info.level < 500 ? ` (+${nf(info.xp)} XP menuju ${info.level + 1})` : ''}`
-    + ` · rencana ${nf(Math.round(info.planXP))} XP kumulatif`
-    + ` · ${info.daysLeft} hari tersisa → ${nf(info.perDay)} XP/hari (dari level ${state.level})`;
+  out.textContent = `Per ${dateLabel}: target Level ${level}${level < 500 ? ` (+${nf(xpIntoLevel)} XP menuju ${level + 1})` : ''}`
+    + ` · rencana ${nf(Math.round(planXP))} XP kumulatif`
+    + ` · ${info.daysLeft} hari tersisa → ${nf(perDay)} XP/hari (dari level ${state.level})`;
 }
 
 // ---------- Sisa XP di Game (estimasi, js/xp-rates.js) ----------

@@ -351,6 +351,22 @@ export function sourceSplit(state, today) {
 export const DONATION_STEP = 72;
 export const DONATION_XP = 80;
 
+/**
+ * A lower donation counter is a season/account reset only when the drop is
+ * large. A stale API/snapshot can be slightly behind the stored high-water
+ * mark; treating that as a reset would move the cursor backwards and later
+ * re-credit the same donations as phantom XP.
+ */
+export function isDonationReset(cursor, donations, resetRatio = 0.5) {
+  const c = Number(cursor);
+  const d = Number(donations);
+  const ratio = Number(resetRatio);
+  return Number.isFinite(c) && c > 0
+    && Number.isFinite(d) && d >= 0
+    && d < c
+    && d <= c * (Number.isFinite(ratio) ? ratio : 0.5);
+}
+
 export function donationSync(donations, cursor, step = DONATION_STEP, perXP = DONATION_XP) {
   const d = Math.floor(Number(donations));
   if (!Number.isFinite(d) || d < 0) return null;
