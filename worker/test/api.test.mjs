@@ -253,6 +253,61 @@ test('PUT with stale If-Match answers 409 with the fresh state', async () => {
   assert.equal(got.rev, 2);
 });
 
+test('PUT rejects donationCursor regression unless cursorReset envelope is set', async () => {
+  const currentState = {
+    version: 1,
+    level: 318,
+    target: 400,
+    start: { level: 308, since: '2026-12-30' },
+    deadline: '2027-01-28',
+    log: { '2026-12-31': 162800 },
+    milestones: [309, 310, 311, 312, 313, 314, 315, 316, 317],
+    donationCursor: 805423,
+  };
+  const db = fakeDB({
+    id: 'vey99n',
+    state_json: JSON.stringify(currentState),
+    rev: 422,
+    updated_at: '2026-12-31T01:27:00.730Z',
+  });
+  const env = { ...ENV, DB: db };
+  const regressed = { ...currentState, donationCursor: 659211 };
+
+  let res = await call('/api/xp-state', {
+    method: 'PUT',
+    headers: {
+      ...AUTH,
+      'If-Match': '422',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ state: regressed }),
+  }, env);
+
+  assert.equal(res.status, 409);
+  const blocked = await res.json();
+  assert.equal(blocked.error, 'cursor_regression');
+  assert.equal(blocked.rev, 422);
+  assert.equal(blocked.state.donationCursor, 805423);
+  assert.equal(db.row.row.rev, 422);
+
+  res = await call('/api/xp-state', {
+    method: 'PUT',
+    headers: {
+      ...AUTH,
+      'If-Match': '422',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      state: { ...regressed, donationCursor: 10 },
+      cursorReset: true,
+    }),
+  }, env);
+
+  assert.equal(res.status, 200);
+  const saved = JSON.parse(db.row.row.state_json);
+  assert.equal(saved.donationCursor, 10);
+});
+
 test('PUT archives the previous revision and history is listed newest-first', async () => {
   const db = fakeDB();
   const env = { ...ENV, DB: db };

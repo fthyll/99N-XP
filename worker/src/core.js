@@ -73,6 +73,18 @@ const parseState = (text) => {
   try { return JSON.parse(text); } catch { return null; }
 };
 
+function cursorNumber(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+}
+
+function donationCursorRegression(previous, next) {
+  const before = cursorNumber(previous?.donationCursor);
+  const after = cursorNumber(next?.donationCursor);
+  if (before === null || after === null || after >= before) return null;
+  return { previousCursor: before, nextCursor: after, dropped: before - after };
+}
+
 // 409 body + headers for a stale/raced If-Match: the fresh row rides along so
 // the client can merge without another GET.
 function conflictResponse(row) {
@@ -127,6 +139,10 @@ async function xpState(request, env) {
     if (!state || typeof state !== 'object' || Array.isArray(state)) {
       return json({ error: 'invalid state' }, 400);
     }
+    const allowCursorReset = body
+      && typeof body === 'object'
+      && !Array.isArray(body)
+      && body.cursorReset === true;
 
     // Optimistic concurrency: the client sends the rev it last saw. A stale
     // If-Match answers 409 with the current row so the client can merge.
@@ -148,6 +164,26 @@ async function xpState(request, env) {
 
       if (pinned && ifMatch !== currentRev) {
         return conflictResponse(current);
+      }
+
+      const currentState = current ? parseState(current.state_json) : null;
+      const regression = donationCursorRegression(currentState, state);
+      if (regression && !allowCursorReset) {
+        return json(
+          {
+            error: 'cursor_regression',
+            ...regression,
+            state: currentState,
+            rev: currentRev,
+            updatedAt: current?.updated_at ?? null,
+          },
+          409,
+          {
+            'Cache-Control': 'no-store',
+            ETag: `"${currentRev}"`,
+            'X-Rev': String(currentRev),
+          },
+        );
       }
 
       const now = new Date().toISOString();
