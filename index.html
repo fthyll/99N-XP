@@ -290,41 +290,47 @@
 
         <!-- ============ Target Level ============ -->
         <section id="section-todo" class="stack hidden-section" role="tabpanel" aria-labelledby="tab-todo">
-          <div class="panel p-3 md:p-6">
+          <div class="panel p-3 md:p-6 target-panel">
             <div class="panel-head">
               <h2>Target Level</h2>
               <span id="todoCount" class="xp-chip">0 / 0 level selesai</span>
             </div>
-            <div class="xp-form mt-3">
-              <div class="xp-form-row">
-                <label>Target per tanggal
-                  <input class="control-base" id="targetDate" name="targetDate" type="date" autocomplete="off" aria-label="Tanggal untuk menghitung target level">
-                </label>
-              </div>
-              <p id="targetDateOut" class="xp-form-hint" role="status" aria-live="polite">Pilih tanggal untuk melihat target level.</p>
-            </div>
-            <div class="panel-head mt-4"><h2>Kalender Level</h2><span id="calendarNote" class="xp-form-hint"></span></div>
-            <div id="levelCalendar" class="cal-wrap">
-              <div class="cal-head">
-                <button type="button" id="calPrev" class="cal-nav" aria-label="Bulan sebelumnya">◂</button>
-                <h3 id="calTitle" class="cal-title">Kalender</h3>
-                <button type="button" id="calNext" class="cal-nav" aria-label="Bulan berikutnya">▸</button>
-              </div>
-              <div id="calGrid" class="cal-grid" role="group" aria-labelledby="calTitle">
-                <span class="cal-dayname" aria-hidden="true">Sen</span><span class="cal-dayname" aria-hidden="true">Sel</span><span class="cal-dayname" aria-hidden="true">Rab</span><span class="cal-dayname" aria-hidden="true">Kam</span><span class="cal-dayname" aria-hidden="true">Jum</span><span class="cal-dayname" aria-hidden="true">Sab</span><span class="cal-dayname" aria-hidden="true">Min</span>
-                <div id="calCells" class="cal-cells"></div>
-              </div>
-              <div id="calPop" class="cal-pop" role="dialog" aria-labelledby="calPopTitle" style="display:none">
-                <div class="cal-pop-head">
-                  <strong id="calPopTitle">Detail hari</strong>
-                  <button type="button" id="calPopClose" class="cal-pop-close" aria-label="Tutup detail hari">×</button>
+            <div class="target-layout">
+              <aside class="bg-inset target-stats">
+                <h3 id="targetRangeTitle" class="target-range-title">Target XP</h3>
+                <p id="targetRangeSub" class="target-range-sub">Menghitung jadwal target…</p>
+                <dl id="targetStats" class="target-stat-list" aria-label="Ringkasan target XP"></dl>
+                <div class="xp-form mt-3">
+                  <label>Target per tanggal
+                    <input class="control-base" id="targetDate" name="targetDate" type="date" autocomplete="off" aria-label="Tanggal untuk menghitung target level">
+                  </label>
+                  <p id="targetDateOut" class="xp-form-hint" role="status" aria-live="polite">Pilih tanggal untuk melihat target level.</p>
                 </div>
-                <div id="calPopBody" class="cal-pop-body"></div>
+                <p class="xp-form-hint mt-2">Angka di kalender = level akhir hari dengan XP rata-rata yang dibutuhkan. XP riil yang lebih besar atau kecil akan menggeser level 1–2 tingkat.</p>
+              </aside>
+
+              <div class="target-calendar">
+                <div class="panel-head">
+                  <h3>Kalender Level</h3>
+                  <span id="calendarNote" class="xp-form-hint"></span>
+                </div>
+                <div id="levelCalendar" class="cal-wrap target-cal-wrap">
+                  <div id="calGrid" class="cal-grid target-cal-grid" role="group" aria-labelledby="calTitle">
+                    <h3 id="calTitle" class="sr-only">Kalender target level</h3>
+                    <div class="cal-weekdays" aria-hidden="true">
+                      <span>Min</span><span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span>
+                    </div>
+                    <div id="calCells" class="cal-cells target-cells"></div>
+                  </div>
+                  <div id="calPop" class="cal-pop" role="dialog" aria-labelledby="calPopTitle" style="display:none">
+                    <div class="cal-pop-head">
+                      <strong id="calPopTitle">Detail hari</strong>
+                      <button type="button" id="calPopClose" class="cal-pop-close" aria-label="Tutup detail hari">×</button>
+                    </div>
+                    <div id="calPopBody" class="cal-pop-body"></div>
+                  </div>
+                </div>
               </div>
-              <div class="cal-legend">
-                <span class="xp-chip ok">Tercapai</span><span class="xp-chip warn">Rencana</span><span class="xp-chip bad">Tertinggal</span><span class="xp-chip">Luar periode</span>
-              </div>
-              <p class="xp-form-hint">Level per hari mengikuti pace (sisa XP ÷ hari tersisa); biaya naik 1.000 XP per level sehingga level/hari menurun. Klik tanggal untuk detail hari (XP tercatat, XP per level, kumulatif rencana) dan tombol isi target per tanggal.</p>
             </div>
           </div>
         </section>

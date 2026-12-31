@@ -13,6 +13,7 @@ const read = (p) => readFileSync(path.join(root, p), 'utf8');
 const html = read('index.html');
 const app = read('js/app.js');
 const charts = read('js/charts.js');
+const css = read('css/style.css');
 const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 
 test('every id referenced in js/app.js exists in index.html', () => {
@@ -156,11 +157,22 @@ test('settings/overview/log/todo/sources hooks are present in markup', () => {
     'liveChip', 'liveFetched', 'liveStats', 'liveFail', 'liveRetry', 'paceChart', 'paceTable',
     'historyChip', 'historyHost', 'historyEmpty', 'historyEmptyTitle',
     'logForm', 'logHost', 'logEmpty', 'undoBtn', 'importFile',
-    'todoCount', 'calCells', 'targetDate', 'targetDateOut',
+    'todoCount', 'calCells', 'targetDate', 'targetDateOut', 'targetStats', 'targetRangeTitle', 'targetRangeSub',
     'calPop', 'calPopTitle', 'calPopBody', 'calPopClose', 'gameXPOut',
     'calcForm', 'calcTroops', 'calcSpells', 'calcSieges', 'calcLogBtn',
     'setTarget', 'setDeadline', 'setStart', 'setStartLevel', 'resetBtn', 'savedAtText',
   ]) assert.ok(ids.has(id), `missing #${id}`);
+});
+
+test('target calendar matches the stats-sidebar inclusive schedule design', () => {
+  assert.match(html, /class="target-layout"/);
+  assert.match(html, /id="targetStats" class="target-stat-list"/);
+  assert.match(html, /<div class="cal-weekdays"[\s\S]*?<span>Min<\/span>[\s\S]*?<span>Sab<\/span>/);
+  assert.match(app, /const dayCount = Math\.max\(1, Math\.round\(deadlineN - todayN\) \+ 1\)/);
+  assert.match(app, /levelAtTotalXP\(currentTotal \+ perDay \* \(i \+ 1\)\)/);
+  assert.match(app, /class: `cal-cell target-cell\$\{i === 0 \? ' is-today' : ''\}\$\{isLast \? ' done' : ''\}\$\{isMile \? ' mile' : ''\}`/);
+  assert.match(css, /\.target-layout \{[^}]*grid-template-columns: minmax\(280px, 360px\) minmax\(0, 1fr\)/);
+  assert.match(css, /\.target-cell \.lv \{[^}]*font-size: 22px/);
 });
 
 test('xp-rates.js: imported by app, sourced, and no undocumented rate invented', async () => {

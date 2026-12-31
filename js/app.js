@@ -2,7 +2,7 @@
 // XP math lives in js/xp.js; this module only renders state + wires events.
 // All dynamic DOM goes through el()/textContent — never innerHTML.
 import {
-  xpNext, totalXP, addXP, undo, setLogEntry, markLevel, pace, donationXP, validateState, defaultState, donationSync, targetByDate,
+  xpNext, totalXP, levelAtTotalXP, addXP, undo, setLogEntry, markLevel, pace, donationXP, validateState, defaultState, donationSync, targetByDate,
   recordDonationLog, sourceSplit, reconcileDonationCursor,
 } from './xp.js';
 import { freshness } from './freshness.js';
@@ -1161,54 +1161,89 @@ function renderCalendar() {
   calDayInfo.clear();
   const today = todayLocal();
   const todayN = parseDay(today);
-  const { perDay, levels } = levelByDay();
-  setText('calendarNote', `${nf(Math.ceil(perDay))} XP/hari · target Level ${state.target} pada ${dateFmt(state.deadline)}`);
-  if (!calMonth) calMonth = today.slice(0, 7);
-  const [y, m] = calMonth.split('-').map(Number);
-  const first = Date.UTC(y, m - 1, 1) / 86400000;
-  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const lead = (new Date(first * 86400000).getUTCDay() + 6) % 7;   // Monday-first
-  const monthName = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-    .format(new Date(first * 86400000));
-  setText('calTitle', monthName);
+  const deadlineN = parseDay(state.deadline) ?? todayN;
+  const dayCount = Math.max(1, Math.round(deadlineN - todayN) + 1);
+  const currentTotal = totalXP(state.level) + Math.max(0, Math.floor(Number(state.xp) || 0));
+  const targetTotal = totalXP(state.target);
+  const remaining = Math.max(0, targetTotal - currentTotal);
+  const perDay = Math.max(0, Math.ceil(remaining / dayCount));
+  const levelSpan = Math.max(0, state.target - state.level);
+  const levelPerDay = levelSpan / dayCount;
+  const num2 = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
+  const shortDate = new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'short', timeZone: 'UTC' });
+  const cellDateLabel = (dayN) => shortDate.format(new Date(dayN * 86400000)).replace('.', '');
+  const lead = new Date(todayN * 86400000).getUTCDay(); // Sunday-first
 
-  const mkCell = (dayN, inMonth) => {
-    const key = new Date(dayN * 86400000).toISOString().slice(0, 10);
-    const idx = Math.round(dayN - todayN);
-    const planned = idx >= 0 && idx < levels.length ? levels[idx] : null;
-    const cell = el('div', { class: 'cal-cell' + (inMonth ? '' : ' off') + (key === today ? ' today' : ''), dataset: { day: key } });
-    cell.append(el('span', { class: 'n', text: String(new Date(dayN * 86400000).getUTCDate()) }));
-    // detail numbers exist for every day, planned or not (outside the window uses the plan window)
-    const needNext = planned !== null && planned < 500 ? xpNext(planned) : 0;
-    const planCum = Math.round(perDay * Math.max(0, idx));
-    const status = dayStatus(key, today, planned, levels);
-    const [tone] = DAY_STATUS_CHIP[status] || DAY_STATUS_CHIP.out;
-    if (tone) cell.classList.add(tone); else cell.classList.add('info');
-    if (planned !== null) {
-      const rate = idx > 0 ? planned - levels[idx - 1] : 0;
-      cell.append(el('span', { class: 'lv', text: `Lv ${planned}` }));
-      if (idx > 0) cell.append(el('span', { class: 'rate', text: `${num1.format(rate)} lv/hari` }));
-      if (needNext) cell.append(el('span', { class: 'need', text: `${nf(needNext)} XP/lv` }));
-      if (idx > 0) cell.append(el('span', { class: 'cum', text: `+${nf(planCum)} XP` }));
+  setText('calendarNote', `${nf(perDay)} XP/hari · ${dayCount} hari · target Level ${state.target}`);
+  setText('calTitle', `${dateFmt(today)} – ${dateFmt(state.deadline)}`);
+  setText('targetRangeTitle', `Target XP Level ${state.level} → ${state.target}`);
+  setText('targetRangeSub', `${dateFmt(today)} – ${dateFmt(state.deadline)} · ${dayCount} hari · laju rata-rata ${nf(perDay)} XP/hari`);
+
+  const statsHost = byId('targetStats');
+  if (statsHost) {
+    clear(statsHost);
+    const stats = [
+      ['Level sekarang', String(state.level)],
+      [`Total XP level ${state.level}`, nf(totalXP(state.level))],
+      [`Total XP level ${state.target}`, nf(targetTotal)],
+      ['XP dibutuhkan', nf(remaining)],
+      ['Hari', `${dayCount} (inklusif)`],
+      ['XP rata-rata / hari', nf(perDay)],
+      ['Level / hari', num2.format(levelPerDay)],
+      [`XP / level (${state.level}–${Math.max(state.level, state.target - 1)})`, `${nf(xpNext(state.level))} – ${nf(xpNext(Math.max(state.level, state.target - 1)))}`],
+    ];
+    for (const [label, value] of stats) {
+      statsHost.append(el('div', { class: 'target-stat' },
+        el('dt', { text: label }),
+        el('dd', { text: value })));
     }
+  }
+
+  for (let i = 0; i < lead; i += 1) {
+    cells.append(el('div', { class: 'cal-cell target-cell target-cell-empty', 'aria-hidden': 'true' }));
+  }
+
+  for (let i = 0; i < dayCount; i += 1) {
+    const dayN = todayN + i;
+    const key = new Date(dayN * 86400000).toISOString().slice(0, 10);
+    const isLast = i === dayCount - 1;
+    const isMile = !isLast && (i + 1) % 5 === 0;
+    const projected = levelAtTotalXP(currentTotal + perDay * (i + 1));
+    const planned = projected.level;
+    const needNext = planned < 500 ? xpNext(planned) : 0;
+    const planCum = perDay * (i + 1);
+    const status = isLast ? 'done' : 'plan';
+    const [, statusLabel] = DAY_STATUS_CHIP[status] || DAY_STATUS_CHIP.plan;
     const logged = Math.max(0, Math.floor(Number(state.log?.[key]) || 0));
-    const [, statusLabel] = DAY_STATUS_CHIP[status] || DAY_STATUS_CHIP.out;
-    cell.title = `${dateFmt(key)}: ${statusLabel}`
-      + (planned !== null ? ` · Level ${planned} · ${nf(Math.ceil(perDay))} XP/hari · ${nf(planCum)} XP kumulatif` : '')
-      + (needNext ? ` · ${nf(needNext)} XP ke level ${planned + 1}` : '')
-      + (logged > 0 ? ` · log ${nf(logged)} XP` : ' · tidak ada log');
+
+    const cell = el('div', {
+      class: `cal-cell target-cell${i === 0 ? ' is-today' : ''}${isLast ? ' done' : ''}${isMile ? ' mile' : ''}`,
+      dataset: { day: key },
+    });
+    cell.append(
+      el('div', { class: 'dn', text: cellDateLabel(dayN) }),
+      el('div', { class: 'lv' }, el('small', { text: 'Lv' }), String(planned)),
+      el('div', { class: 'xp', text: `+${nf(perDay)} XP` }),
+    );
+    cell.title = `${dateFmt(key)}: ${statusLabel} · Level ${planned} · +${nf(perDay)} XP/hari`
+      + (logged > 0 ? ` · log ${nf(logged)} XP` : '');
+
     const dayInfo = { status, planLevel: planned, needNext, planCum, perDay };
     calDayInfo.set(key, dayInfo);
-    const btn = el('button', { type: 'button', class: 'whole', 'aria-label': `Tanggal ${dateFmt(key)}: ${statusLabel}${planned !== null ? `, target Level ${planned}` : ''}, buka detail` });
+    const btn = el('button', {
+      type: 'button',
+      class: 'whole',
+      'aria-label': `Tanggal ${dateFmt(key)}: ${statusLabel}, target Level ${planned}, +${nf(perDay)} XP, buka detail`,
+    });
     btn.addEventListener('click', () => openCalDay(key, dayInfo, btn));
     cell.append(btn);
     cells.append(cell);
-  };
+  }
 
-  for (let i = lead; i > 0; i--) mkCell(first - i, false);
-  for (let d = 0; d < daysInMonth; d++) mkCell(first + d, true);
-  const tail = (7 - ((lead + daysInMonth) % 7)) % 7;
-  for (let d = 1; d <= tail; d++) mkCell(first + daysInMonth - 1 + d, false);
+  const tail = (7 - ((lead + dayCount) % 7)) % 7;
+  for (let i = 0; i < tail; i += 1) {
+    cells.append(el('div', { class: 'cal-cell target-cell target-cell-empty', 'aria-hidden': 'true' }));
+  }
 
   const deepDay = new URLSearchParams(globalThis.location?.search || '').get('calDay');
   if (deepDay && calDayInfo.has(deepDay)) {
@@ -1625,8 +1660,6 @@ function bindStaticEvents() {
   byId('calcLogBtn')?.addEventListener('click', logDonation);
 
   byId('targetDate')?.addEventListener('input', renderTargetDate);
-  byId('calPrev')?.addEventListener('click', () => { closeCalPop({ restoreFocus: false }); shiftCalMonth(-1); });
-  byId('calNext')?.addEventListener('click', () => { closeCalPop({ restoreFocus: false }); shiftCalMonth(1); });
   byId('calPopClose')?.addEventListener('click', () => closeCalPop());
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCalPop(); });
   window.addEventListener('popstate', () => {

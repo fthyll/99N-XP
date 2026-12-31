@@ -2990,3 +2990,46 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
 .cal-pop-body .status { margin-top: 4px; }
 .cal-pop-body .xp-btn-primary { margin-top: 8px; justify-self: start; }
 @media (max-width: 767px) { .cal-pop { left: 8px; right: 8px; bottom: 8px; max-width: none; } }
+
+/* ===== Target schedule: stats sidebar + full target-window calendar ===== */
+.target-layout { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.target-stats { padding: 16px; border-radius: 16px; border: 1px solid rgb(var(--border-color) / .7); }
+.target-range-title { margin: 0; font-size: 18px; line-height: 1.2; color: rgb(var(--text-primary)); text-wrap: balance; }
+.target-range-sub { margin: 5px 0 0; font-size: 12px; line-height: 1.45; color: rgb(var(--text-secondary)); }
+.target-stat-list { margin: 14px 0 0; }
+.target-stat { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px solid rgb(var(--border-color) / .45); }
+.target-stat:last-child { border-bottom: 0; }
+.target-stat dt { margin: 0; min-width: 0; font-size: 12px; line-height: 1.35; color: rgb(var(--text-secondary)); }
+.target-stat dd { margin: 0; flex: 0 0 auto; font-size: 13px; font-weight: 800; color: rgb(var(--text-primary)); font-variant-numeric: tabular-nums; text-align: right; }
+.target-calendar { min-width: 0; }
+.target-calendar .panel-head { margin-bottom: 10px; }
+.target-calendar .panel-head h3 { margin: 0; font-size: 16px; font-weight: 800; color: rgb(var(--gold-text)); }
+.target-cal-wrap { margin-top: 0; }
+.target-cal-grid { padding: 0; }
+.cal-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
+.cal-weekdays span { text-align: center; font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: rgb(var(--text-secondary)); }
+.target-cells { gap: 6px; }
+.target-cell { min-height: 88px; padding: 7px 8px; border-radius: 10px; background: rgb(var(--bg-elevated)); border-color: rgb(var(--border-color) / .75); }
+.target-cell .dn { font-size: 11px; font-weight: 800; color: rgb(var(--text-secondary)); }
+.target-cell .lv { display: flex; align-items: baseline; gap: 4px; margin-top: 2px; font-size: 22px; line-height: 1; font-weight: 900; color: rgb(var(--text-primary)); }
+.target-cell .lv small { font-size: 10px; font-weight: 800; color: rgb(var(--text-secondary)); }
+.target-cell .xp { margin-top: 3px; font-size: 10px; line-height: 1.2; color: rgb(var(--text-secondary)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.target-cell.mile { border-color: rgb(var(--gold-deep) / .75); background: rgb(var(--accent-gold) / .13); }
+.target-cell.mile .lv { color: rgb(var(--gold-text)); }
+.target-cell.done { border-color: rgb(var(--success) / .75); background: rgb(var(--success) / .13); }
+.target-cell.done .lv { color: rgb(var(--success-text)); }
+.target-cell.is-today { outline: 2px solid rgb(var(--accent-gold)); outline-offset: 1px; }
+.target-cell-empty { min-height: 0; border: 0; background: transparent; box-shadow: none; }
+@media (max-width: 980px) {
+  .target-layout { grid-template-columns: 1fr; }
+  .target-cell { min-height: 78px; }
+  .target-cell .lv { font-size: 19px; }
+}
+@media (max-width: 430px) {
+  .target-cells, .cal-weekdays { gap: 4px; }
+  .target-cell { min-height: 68px; padding: 5px 5px; border-radius: 8px; }
+  .target-cell .dn { font-size: 9px; }
+  .target-cell .lv { font-size: 16px; gap: 2px; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .target-cell .lv small { display: none; }
+  .target-cell .xp { font-size: 8.5px; }
+}
