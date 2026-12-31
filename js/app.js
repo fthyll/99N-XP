@@ -207,7 +207,13 @@ function scheduleCloudPush(meta = {}) {
   if (!cloudToken()) return;
   cloudDirty = true;
   if (meta && typeof meta === 'object') {
-    cloudPushMeta = { ...cloudPushMeta, ...meta };
+    cloudPushMeta = {
+      ...cloudPushMeta,
+      ...meta,
+      // A pending explicit reset must survive unrelated cursor-only/XP persists
+      // until the debounced PUT actually ships it.
+      cursorReset: cloudPushMeta.cursorReset === true || meta.cursorReset === true,
+    };
   }
   clearTimeout(cloudPushTimer);
   if (cloudPushFrozen || cloudStateRev === null) return;
@@ -1352,6 +1358,8 @@ function resetAll() {
   editingDate = null;
   pendingDelete = null;
   clearTimeout(deleteTimer);
+  // Reset returns donationCursor to null/start defaults: explicit user intent.
+  cloudPushMeta.cursorReset = true;
   commit(next);
   renderSettings(today, true);
   toast({ text: 'Semua data direset.', tone: 'good' });

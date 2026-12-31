@@ -36,12 +36,37 @@ test('pushCloudState refuses an unconditional PUT when revision is unknown', asy
 });
 
 test('pushCloudStateOnUnload requires a known numeric revision', () => {
-  let called = false;
-  globalThis.fetch = () => { called = true; return Promise.resolve(new Response()); };
+  const calls = [];
+  globalThis.fetch = (url, options = {}) => {
+    calls.push({ url, options });
+    return Promise.resolve(new Response());
+  };
 
   assert.equal(pushCloudStateOnUnload({ a: 1 }, 'token', null), false);
-  assert.equal(called, false);
+  assert.equal(calls.length, 0);
 
-  assert.equal(pushCloudStateOnUnload({ a: 1 }, 'token', 0), true);
-  assert.equal(called, true);
+  assert.equal(pushCloudStateOnUnload({ a: 1 }, 'token', 7, { cursorReset: true }), true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.headers['If-Match'], '7');
+  assert.equal(calls[0].options.keepalive, true);
+  assert.deepEqual(JSON.parse(calls[0].options.body), {
+    state: { a: 1 },
+    cursorReset: true,
+  });
+});
+
+test('pushCloudState resolves a missing revision through meta before PUT', async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (!options.method) return jsonResponse({ rev: 9, updatedAt: 't' });
+    return jsonResponse({ ok: true, rev: 10, updatedAt: 't' });
+  };
+
+  await pushCloudState({ a: 1 }, 'token', undefined);
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].options.method, undefined);
+  assert.equal(calls[1].options.method, 'PUT');
+  assert.equal(calls[1].options.headers['If-Match'], '9');
 });

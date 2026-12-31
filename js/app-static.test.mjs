@@ -137,6 +137,10 @@ test('unload and intentional cursor resets carry revision/reset metadata', () =>
   assert.match(app, /if \(token && cloudDirty && cloudStateRev !== null\)/);
   assert.match(app, /pushCloudStateOnUnload\(state, token, cloudStateRev, cloudPushMeta\)/);
   assert.match(app, /cloudPushMeta\.cursorReset = true;/);
+  assert.match(app, /cloudPushMeta\.cursorReset === true \|\| meta\.cursorReset === true/);
+  const resetAll = app.match(/function resetAll\(\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(resetAll, /cloudPushMeta\.cursorReset = true;/);
+  assert.match(resetAll, /commit\(next\)/);
 });
 
 test('cloud refresh checks focus, visible polling, and cross-tab storage updates', () => {

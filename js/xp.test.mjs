@@ -527,6 +527,8 @@ test('reconcileDonationCursor keeps the highest known donation high-water mark',
   assert.equal(reconcileDonationCursor(null, 809023), 809023);
   assert.equal(reconcileDonationCursor('bad', undefined), null);
   assert.equal(reconcileDonationCursor(-5, -9), null);
+  assert.equal(reconcileDonationCursor(null, null), null);
+  assert.equal(reconcileDonationCursor('', ''), null);
 });
 
 

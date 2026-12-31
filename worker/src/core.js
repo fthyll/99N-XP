@@ -73,16 +73,27 @@ const parseState = (text) => {
   try { return JSON.parse(text); } catch { return null; }
 };
 
-function cursorNumber(value) {
+function cursorValue(value) {
+  // null/undefined/'' and non-numeric values mean "no usable cursor".
+  // Number(null) === 0 would otherwise make a missing cursor look like a reset to 0.
+  if (value === null || value === undefined || value === '') return { present: false, value: null };
   const n = Number(value);
-  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+  if (!Number.isFinite(n) || n < 0) return { present: false, value: null };
+  return { present: true, value: Math.floor(n) };
 }
 
 function donationCursorRegression(previous, next) {
-  const before = cursorNumber(previous?.donationCursor);
-  const after = cursorNumber(next?.donationCursor);
-  if (before === null || after === null || after >= before) return null;
-  return { previousCursor: before, nextCursor: after, dropped: before - after };
+  const before = cursorValue(previous?.donationCursor);
+  // A row without an established cursor has no monotonic high-water mark to protect.
+  if (!before.present) return null;
+  const after = cursorValue(next?.donationCursor);
+  if (!after.present) {
+    return { previousCursor: before.value, nextCursor: null, dropped: before.value, wiped: true };
+  }
+  if (after.value < before.value) {
+    return { previousCursor: before.value, nextCursor: after.value, dropped: before.value - after.value };
+  }
+  return null;
 }
 
 // 409 body + headers for a stale/raced If-Match: the fresh row rides along so
@@ -135,14 +146,19 @@ async function xpState(request, env) {
     if (text.length > MAX_BODY) return json({ error: 'too large' }, 413);
     let body;
     try { body = JSON.parse(text); } catch { return json({ error: 'invalid json' }, 400); }
-    const state = body && typeof body === 'object' && 'state' in body ? body.state : body;
+    const isEnvelope = body
+      && typeof body === 'object'
+      && !Array.isArray(body)
+      && Object.prototype.hasOwnProperty.call(body, 'state');
+    const state = isEnvelope ? body.state : body;
     if (!state || typeof state !== 'object' || Array.isArray(state)) {
       return json({ error: 'invalid state' }, 400);
     }
-    const allowCursorReset = body
-      && typeof body === 'object'
-      && !Array.isArray(body)
-      && body.cursorReset === true;
+    if (!isEnvelope && Object.prototype.hasOwnProperty.call(state, 'cursorReset')) {
+      delete state.cursorReset;
+    }
+    // Reset intent is only trusted from the explicit { state, cursorReset } envelope.
+    const allowCursorReset = isEnvelope && body.cursorReset === true;
 
     // Optimistic concurrency: the client sends the rev it last saw. A stale
     // If-Match answers 409 with the current row so the client can merge.

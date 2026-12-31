@@ -308,6 +308,53 @@ test('PUT rejects donationCursor regression unless cursorReset envelope is set',
   assert.equal(saved.donationCursor, 10);
 });
 
+test('PUT blocks wiping an established cursor and ignores reset flag on bare state', async () => {
+  const currentState = {
+    version: 1,
+    level: 318,
+    target: 400,
+    start: { level: 308, since: '2026-12-30' },
+    deadline: '2027-01-28',
+    log: {},
+    milestones: [],
+    donationCursor: 805423,
+  };
+  const env = {
+    ...ENV,
+    DB: fakeDB({
+      id: 'vey99n',
+      state_json: JSON.stringify(currentState),
+      rev: 422,
+      updated_at: '2026-12-31T01:27:00.730Z',
+    }),
+  };
+  const headers = { ...AUTH, 'If-Match': '422', 'Content-Type': 'application/json' };
+
+  const omittedCursor = { ...currentState };
+  delete omittedCursor.donationCursor;
+  let res = await call('/api/xp-state', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ state: omittedCursor }),
+  }, env);
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, 'cursor_regression');
+  assert.equal(env.DB.row.row.rev, 422);
+
+  // A bare state body is not the { state, cursorReset } envelope; its own
+  // cursorReset property must not authorize a regression.
+  res = await call('/api/xp-state', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ ...currentState, donationCursor: 659211, cursorReset: true }),
+  }, env);
+  assert.equal(res.status, 409);
+  const body = await res.json();
+  assert.equal(body.error, 'cursor_regression');
+  assert.equal(body.state.donationCursor, 805423);
+  assert.equal(env.DB.row.row.rev, 422);
+});
+
 test('PUT archives the previous revision and history is listed newest-first', async () => {
   const db = fakeDB();
   const env = { ...ENV, DB: db };

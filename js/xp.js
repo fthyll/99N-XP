@@ -369,6 +369,8 @@ export function donationSync(donations, cursor, step = DONATION_STEP, perXP = DO
 // season reset is handled separately by donationSync's d < cursor rebaseline.
 export function reconcileDonationCursor(localCursor, remoteCursor) {
   const norm = (v) => {
+    // Number(null) and Number('') are 0, but both mean "no cursor" here.
+    if (v === null || v === undefined || v === '') return null;
     const n = Number(v);
     return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
   };
