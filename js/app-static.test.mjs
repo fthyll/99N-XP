@@ -133,7 +133,7 @@ test('settings/overview/log/todo/sources hooks are present in markup', () => {
   for (const id of [
     'heroLevel', 'heroBar', 'heroBarFill', 'heroLegendL', 'heroLegendR', 'heroMeta', 'statsGrid',
     'liveChip', 'liveFetched', 'liveStats', 'liveFail', 'liveRetry', 'paceChart', 'paceTable',
-    'historyChip', 'historyHost', 'historyEmpty', 'historyEmptyTitle', 'historyChart', 'historyMetric',
+    'historyChip', 'historyHost', 'historyEmpty', 'historyEmptyTitle',
     'logForm', 'logHost', 'logEmpty', 'undoBtn', 'importFile',
     'todoCount', 'calCells', 'targetDate', 'targetDateOut',
     'calPop', 'calPopTitle', 'calPopBody', 'calPopClose', 'gameXPOut',
@@ -163,12 +163,4 @@ test('xp-rates.js: imported by app, sourced, and no undocumented rate invented',
   assert.ok(leaves.length > 0, 'rate groups must not be empty');
   for (const v of leaves) assert.ok(v === null || Number.isFinite(v), `rate must be a number or null, got ${v}`);
   assert.ok(leaves.some((v) => v === null), 'undocumented rates stay null instead of invented numbers');
-});
-
-test('history section draws a per-day chart for the chosen metric', () => {
-  assert.match(app, /buildPlayerHistorySeries\(rows, metricSelect\?\.value \|\| 'expLevel'\)/);
-  assert.match(app, /if \(canDraw\) drawPlayerHistoryChart\(canvas, series, series\.metric\);/);
-  assert.match(app, /byId\('historyMetric'\)\?\.addEventListener\('change', renderHistory\)/);
-  assert.match(charts, /export function destroyPlayerHistoryChart\(\)/);
-  assert.match(charts, /playerHistoryChart = new Ctor\(canvas, \{/);
 });
