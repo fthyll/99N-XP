@@ -364,6 +364,21 @@ export function donationSync(donations, cursor, step = DONATION_STEP, perXP = DO
   return { xp: units * px, cursor: c + units * st };
 }
 
+// Donation cursor is a monotonic high-water mark of the live donations counter.
+// Adopting an older cloud/local snapshot must never move it backwards; a real
+// season reset is handled separately by donationSync's d < cursor rebaseline.
+export function reconcileDonationCursor(localCursor, remoteCursor) {
+  const norm = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+  };
+  const local = norm(localCursor);
+  const remote = norm(remoteCursor);
+  if (local === null) return remote;
+  if (remote === null) return local;
+  return Math.max(local, remote);
+}
+
 
 // ---------- tanggal → target level ----------
 // Sebar sisa level secara linear dari startDate ke deadline, lalu konversi XP

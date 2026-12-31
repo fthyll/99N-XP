@@ -112,14 +112,22 @@ test('cloud conflicts back up local state and pull before pushes resume', () => 
   assert.ok(conflict.indexOf('backupCloudConflict()') < conflict.indexOf('await pullCloud(false)'));
   assert.match(app, /cloudPushFrozen \|\| cloudPushInFlight\) return false/);
   const pull = app.match(/async function pullCloud\(announce = true\) \{([\s\S]*?)\n\}/)?.[1] || '';
-  assert.ok(pull.indexOf('state = remote') < pull.indexOf('cloudPushFrozen = false'), 'pull must replace state before unlocking pushes');
+  assert.ok(pull.indexOf('state = withReconciledCursor(remote)') < pull.indexOf('cloudPushFrozen = false'), 'pull must replace state before unlocking pushes');
   assert.ok(pull.includes('writeSyncedRev(cloudInfo.rev)'), 'successful pull must record its revision');
   const init = app.match(/async function init\(\) \{([\s\S]*?)\n\}/)?.[1] || '';
-  assert.ok(init.includes('state = remote'), 'startup must take canonical cloud state');
+  assert.ok(init.includes('state = withReconciledCursor(remote)'), 'startup must take canonical cloud state');
   assert.ok(!init.includes('scheduleCloudPush()'), 'startup must not auto-push unverified local state');
-  assert.ok(init.indexOf('state = remote') < init.indexOf('applyDonationXP()'), 'pull cloud before applying fresh live donation deltas');
+  assert.ok(init.indexOf('state = withReconciledCursor(remote)') < init.indexOf('applyDonationXP()'), 'pull cloud before applying fresh live donation deltas');
   assert.match(init, /cloudInfo = \{ rev: cloudRev[\s\S]*?cloudStateRev = cloudRev[\s\S]*?writeSyncedRev\(cloudRev\)/);
   assert.ok(init.includes('D1 is canonical on every boot'), 'document cloud canonical behavior');
+});
+
+test('cloud adoption reconciles donation cursor before replacing state', () => {
+  assert.match(app, /reconcileDonationCursor/);
+  assert.match(app, /function withReconciledCursor/);
+  assert.match(app, /state = withReconciledCursor\(remote\)/);
+  // Tiga jalur adopsi: init, pullCloud, refreshCloudIfNewer.
+  assert.equal((app.match(/state = withReconciledCursor\(remote\)/g) || []).length, 3);
 });
 
 test('cloud refresh checks focus, visible polling, and cross-tab storage updates', () => {

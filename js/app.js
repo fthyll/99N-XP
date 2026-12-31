@@ -3,7 +3,7 @@
 // All dynamic DOM goes through el()/textContent — never innerHTML.
 import {
   xpNext, totalXP, addXP, undo, setLogEntry, markLevel, pace, donationXP, validateState, defaultState, donationSync, targetByDate,
-  recordDonationLog, sourceSplit,
+  recordDonationLog, sourceSplit, reconcileDonationCursor,
 } from './xp.js';
 import { freshness } from './freshness.js';
 import { createToaster } from './toast.js';
@@ -194,6 +194,14 @@ function backupCloudConflict() {
   } catch { return false; }
 }
 
+function withReconciledCursor(remote) {
+  if (!remote || typeof remote !== 'object') return remote;
+  const cursor = reconcileDonationCursor(state?.donationCursor, remote.donationCursor);
+  return cursor === remote.donationCursor
+    ? remote
+    : { ...remote, donationCursor: cursor };
+}
+
 function scheduleCloudPush() {
   if (!cloudToken()) return;
   cloudDirty = true;
@@ -268,7 +276,7 @@ async function pullCloud(announce = true) {
       if (remote) {
         editingDate = null;
         pendingDelete = null;
-        state = remote;
+        state = withReconciledCursor(remote);
         cloudStateRev = cloudInfo.rev;
         cloudDirty = false;
         lastSavedAt = cloud.updatedAt || lastSavedAt;
@@ -311,7 +319,7 @@ async function refreshCloudIfNewer() {
       if (cloudDirty) backedUp = backupCloudConflict();
       editingDate = null;
       pendingDelete = null;
-      state = remote;
+      state = withReconciledCursor(remote);
       cloudInfo = { rev: remoteRev, updatedAt: cloud.updatedAt || null };
       cloudStateRev = remoteRev;
       cloudDirty = false;
@@ -1570,7 +1578,7 @@ async function init() {
       if (remote) {
         // D1 is canonical on every boot. Cloud history is the recovery path;
         // never push a stale localStorage copy just because its rev marker agrees.
-        state = remote;
+        state = withReconciledCursor(remote);
         cloudInfo = { rev: cloudRev, updatedAt: cloud.updatedAt || null };
         cloudStateRev = cloudRev;
         cloudDirty = false;

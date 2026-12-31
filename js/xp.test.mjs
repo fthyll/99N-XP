@@ -7,6 +7,7 @@ import {
   donationSync, DONATION_STEP, DONATION_XP,
   targetByDate, levelAtTotalXP,
   recordDonationLog, sourceSplit,
+  reconcileDonationCursor,
 } from './xp.js';
 
 const DAY = 86400000;
@@ -511,6 +512,21 @@ test('donationSync: invalid input returns null', () => {
   assert.equal(donationSync(undefined, 500), null);
   assert.equal(donationSync('abc', 500), null);
   assert.equal(donationSync(-5, 500), null);
+});
+
+test('reconcileDonationCursor keeps the highest known donation high-water mark', () => {
+  // Regresi rev 422 -> 423: cloud lama membawa cursor 659211,
+  // state aktif baru sudah punya 805423.
+  assert.equal(reconcileDonationCursor(805423, 659211), 805423);
+
+  // Cloud yang lebih baru tetap menang.
+  assert.equal(reconcileDonationCursor(659211, 809023), 809023);
+
+  // Null/invalid tidak menghapus cursor yang valid.
+  assert.equal(reconcileDonationCursor(805423, null), 805423);
+  assert.equal(reconcileDonationCursor(null, 809023), 809023);
+  assert.equal(reconcileDonationCursor('bad', undefined), null);
+  assert.equal(reconcileDonationCursor(-5, -9), null);
 });
 
 
