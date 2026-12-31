@@ -1010,71 +1010,12 @@ function doUndo() {
 
 // ---------- Target Level ----------
 
-let calMonth = null;   // 'YYYY-MM' shown in the level calendar (null = current month)
 let calReturnFocus = null;
 let calDayInfo = new Map();
-
-// Project level day by day from today at the current pace; cache per render.
-function levelByDay() {
-  const info = currentPace();
-  const perDay = Math.max(0, info.quota);
-  const days = Math.min(120, Math.max(0, info.daysLeft));
-  const startLevel = Math.floor(Number(state.start?.level) || state.level);
-  let level = startLevel;
-  let xp = 0;
-  // replay the logged XP from the baseline first, so [0] is the real current level
-  let replay = Math.max(0, totalXP(state.level) - totalXP(startLevel) + state.xp);
-  while (replay > 0 && level < 500) {
-    const need = xpNext(level) - xp;
-    if (replay >= need) { replay -= need; level += 1; xp = 0; } else { xp += replay; replay = 0; }
-  }
-  const levels = [level];
-  for (let d = 1; d <= days; d++) {
-    let budget = perDay;
-    while (budget > 0 && level < 500) {
-      const need = xpNext(level) - xp;
-      if (budget >= need) { budget -= need; level += 1; xp = 0; } else { xp += budget; budget = 0; }
-    }
-    levels[d] = level;
-  }
-  return { perDay, levels };
-}
 
 function parseDay(key) {
   const [y, m, d] = key.split('-').map(Number);
   return Date.UTC(y, m - 1, d) / 86400000;
-}
-
-// Status of one calendar day against the plan. Local on purpose: the pure
-// dayStatus() in xp.js is owned by the logic agent, and the calendar must keep
-// rendering while that lands. Replays the log from the baseline for past days.
-//   hit  = reached or passed the plan level · behind = under it
-//   plan = future day · out = outside start..deadline
-function dayStatus(key, today, planLevel, levels) {
-  const st = state;
-  const d = parseDay(key);
-  const t = parseDay(today);
-  const start = parseDay(st.start?.since || today);
-  const end = parseDay(st.deadline || today);
-  if (d < start || d > end) return 'out';
-  if (d > t) return 'plan';
-  const logged = Math.max(0, Math.floor(Number(st.log?.[key]) || 0));
-  if (d === t) {
-    const quota = currentPace().quota;
-    return logged >= quota ? 'hit' : 'behind';
-  }
-  // past day: level reached by replaying the log up to that day
-  let level = Math.floor(Number(st.start?.level) || 1);
-  let xp = 0;
-  for (const [k, v] of Object.entries(st.log || {})) {
-    if (!DATE_RE.test(k) || k > key) continue;
-    const n = Math.floor(Number(v));
-    if (!Number.isFinite(n) || n <= 0) continue;
-    xp += n;
-    while (level < 500 && xp >= xpNext(level)) { xp -= xpNext(level); level += 1; }
-  }
-  const plan = Number.isFinite(planLevel) ? planLevel : (Array.isArray(levels) ? levels.find(Boolean) : null) ?? level;
-  return level >= plan ? 'hit' : 'behind';
 }
 
 const DAY_STATUS_CHIP = { hit: ['ok', 'Tercapai'], plan: ['warn', 'Rencana'], behind: ['bad', 'Tertinggal'], out: ['', 'Luar periode'] };
@@ -1137,14 +1078,6 @@ function closeCalPop({ restoreFocus = true, updateURL = true } = {}) {
   if (updateURL) calendarURL(null, { replace: true });
   calReturnFocus = null;
   if (restoreFocus && trigger?.isConnected) trigger.focus({ preventScroll: true });
-}
-
-function shiftCalMonth(delta) {
-  if (!calMonth) calMonth = todayLocal().slice(0, 7);
-  const [y, m] = calMonth.split('-').map(Number);
-  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
-  calMonth = d.toISOString().slice(0, 7);
-  renderCalendar();
 }
 
 function renderTodoCount() {
