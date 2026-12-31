@@ -62,6 +62,7 @@ let cloudPushInFlight = false;
 let cloudStateRev = null;
 let storageRefreshTimer = null;
 let cloudInfo = { rev: 0, updatedAt: null };
+let cloudPushMeta = {};
 let cloudWarned = false;
 let livePoll = null;
 let focusTimer = null;
@@ -148,7 +149,7 @@ function toast(msg) {
   return toaster.show(msg);
 }
 
-function persist() {
+function persist(meta = {}) {
   const ok = saveState(state);
   if (ok) {
     lastSavedAt = new Date().toISOString();
@@ -157,7 +158,7 @@ function persist() {
     saveWarned = true;
     toast({ text: 'Gagal menyimpan ke localStorage — data hanya bertahan selama tab terbuka.', tone: 'error' });
   }
-  scheduleCloudPush();
+  scheduleCloudPush(meta);
   return ok;
 }
 
@@ -202,9 +203,12 @@ function withReconciledCursor(remote) {
     : { ...remote, donationCursor: cursor };
 }
 
-function scheduleCloudPush() {
+function scheduleCloudPush(meta = {}) {
   if (!cloudToken()) return;
   cloudDirty = true;
+  if (meta && typeof meta === 'object') {
+    cloudPushMeta = { ...cloudPushMeta, ...meta };
+  }
   clearTimeout(cloudPushTimer);
   if (cloudPushFrozen || cloudStateRev === null) return;
   cloudPushTimer = setTimeout(() => { flushCloudPush(true); }, 1200);
@@ -222,11 +226,15 @@ async function flushCloudPush(silent = false) {
   cloudPushInFlight = true;
   const sendingState = state;
   try {
-    const res = await pushCloudState(sendingState, token, cloudInfo.rev || undefined);
+    const expectedRev = Number.isFinite(cloudInfo.rev) ? cloudInfo.rev : cloudStateRev;
+    const res = await pushCloudState(sendingState, token, expectedRev, {
+      cursorReset: cloudPushMeta.cursorReset === true,
+    });
     cloudInfo = { rev: Number(res.rev) || cloudInfo.rev, updatedAt: res.updatedAt || new Date().toISOString() };
     cloudStateRev = cloudInfo.rev;
     writeSyncedRev(cloudInfo.rev);
     cloudDirty = state !== sendingState;
+    cloudPushMeta = {};
     cloudWarned = false;
     paintCloud();
     if (cloudDirty) scheduleCloudPush();
@@ -277,6 +285,7 @@ async function pullCloud(announce = true) {
         editingDate = null;
         pendingDelete = null;
         state = withReconciledCursor(remote);
+        cloudPushMeta = {};
         cloudStateRev = cloudInfo.rev;
         cloudDirty = false;
         lastSavedAt = cloud.updatedAt || lastSavedAt;
@@ -320,6 +329,7 @@ async function refreshCloudIfNewer() {
       editingDate = null;
       pendingDelete = null;
       state = withReconciledCursor(remote);
+      cloudPushMeta = {};
       cloudInfo = { rev: remoteRev, updatedAt: cloud.updatedAt || null };
       cloudStateRev = remoteRev;
       cloudDirty = false;
@@ -457,24 +467,34 @@ function applyLiveLevel() {
 function applyDonationXP() {
   const d = Math.floor(Number(live?.player?.donations));
   if (!Number.isFinite(d)) return 0;
+
+  const previousCursor = Number(state.donationCursor);
+  const donationReset = Number.isFinite(previousCursor)
+    && previousCursor >= 0
+    && d < previousCursor;
+
   const res = donationSync(d, state.donationCursor);
   if (!res) return 0;
   if (state.donationCursor === res.cursor && res.xp === 0) return 0;
+
   let next = { ...state, donationCursor: res.cursor };
   if (res.xp > 0) {
     const before = next.level;
     next = addXP(next, res.xp, todayLocal());
     next = { ...next, donationCursor: res.cursor };
     // provenance stays in the same ledger: donation XP per day lives in state.donationLog
-    next = typeof recordDonationLog === 'function' ? recordDonationLog(next, todayLocal(), res.xp) : next;
+    next = typeof recordDonationLog === 'function'
+      ? recordDonationLog(next, todayLocal(), res.xp)
+      : next;
     state = next;
-    persist();
+    persist({ cursorReset: false });
     const units = Math.round(res.xp / 80);
     toast({ text: `Donasi +${nf(units * 72)} → +${nf(res.xp)} XP${state.level > before ? ` · naik ke level ${state.level}!` : ''}`, tone: 'good' });
     return res.xp;
   }
+
   state = next;
-  persist();
+  persist({ cursorReset: donationReset });
   return 0;
 }
 
@@ -1368,6 +1388,8 @@ async function handleImportFile(file) {
       onClick: () => {
         editingDate = null;
         pendingDelete = null;
+        // Backup lama boleh membawa cursor lebih rendah; ini tindakan user eksplisit.
+        cloudPushMeta.cursorReset = true;
         commit(imported);
         toast({ text: 'Backup diimpor.', tone: 'good' });
       },
@@ -1538,7 +1560,9 @@ function bindStaticEvents() {
   });
   window.addEventListener('beforeunload', () => {
     const token = cloudToken();
-    if (token && cloudDirty) pushCloudStateOnUnload(state, token, cloudInfo.rev);
+    if (token && cloudDirty && cloudStateRev !== null) {
+      pushCloudStateOnUnload(state, token, cloudStateRev, cloudPushMeta);
+    }
   });
 }
 
@@ -1579,6 +1603,7 @@ async function init() {
         // D1 is canonical on every boot. Cloud history is the recovery path;
         // never push a stale localStorage copy just because its rev marker agrees.
         state = withReconciledCursor(remote);
+        cloudPushMeta = {};
         cloudInfo = { rev: cloudRev, updatedAt: cloud.updatedAt || null };
         cloudStateRev = cloudRev;
         cloudDirty = false;

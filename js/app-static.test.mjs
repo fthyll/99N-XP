@@ -130,6 +130,15 @@ test('cloud adoption reconciles donation cursor before replacing state', () => {
   assert.equal((app.match(/state = withReconciledCursor\(remote\)/g) || []).length, 3);
 });
 
+test('unload and intentional cursor resets carry revision/reset metadata', () => {
+  assert.match(app, /let cloudPushMeta = \{\}/);
+  assert.match(app, /persist\(\{ cursorReset: donationReset \}\)/);
+  assert.match(app, /cursorReset: cloudPushMeta\.cursorReset === true/);
+  assert.match(app, /if \(token && cloudDirty && cloudStateRev !== null\)/);
+  assert.match(app, /pushCloudStateOnUnload\(state, token, cloudStateRev, cloudPushMeta\)/);
+  assert.match(app, /cloudPushMeta\.cursorReset = true;/);
+});
+
 test('cloud refresh checks focus, visible polling, and cross-tab storage updates', () => {
   assert.match(app, /async function refreshCloudIfNewer\(\)/);
   assert.match(app, /focusTimer = setTimeout\(\(\) => \{[\s\S]*?refreshCloudIfNewer\(\)/);
