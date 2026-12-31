@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: JS tests
-        run: node --test js/xp.test.mjs js/app-static.test.mjs worker/test/api.test.mjs
+        run: node --test js/xp.test.mjs js/app-static.test.mjs js/store.test.mjs worker/test/api.test.mjs
       - name: Python tests
         run: python3 scripts/test_fetch_player.py
 

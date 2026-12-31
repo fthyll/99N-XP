@@ -106,21 +106,35 @@ export async function pullCloudMeta() {
  * `rev` (last known cloud rev) becomes If-Match; when omitted it is read via
  * pullCloudMeta(). A 409 carries the remote { state, rev, updatedAt } on err.body.
  */
-export async function pushCloudState(state, token, rev) {
+export async function pushCloudState(state, token, rev, options = {}) {
   if (!token) throw new Error('Token sinkron belum diisi');
-  let base = rev;
-  if (base === undefined || base === null) {
-    try { base = (await pullCloudMeta()).rev; } catch { /* offline / old worker: unconditional PUT */ }
+
+  let base = Number.isFinite(Number(rev)) && rev !== null && rev !== '' ? Number(rev) : undefined;
+  if (base === undefined) {
+    try {
+      base = Number((await pullCloudMeta()).rev) || 0;
+    } catch {
+      // Jangan pernah menimpa D1 tanpa base revisi yang diketahui.
+      throw new Error('cloud revision unavailable; refusing unconditional PUT');
+    }
   }
+
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-  if (Number(base) > 0) headers['If-Match'] = String(base);
+  headers['If-Match'] = String(base);
+
+  const payload = options.cursorReset === true
+    ? { state, cursorReset: true }
+    : { state };
+
   const res = await fetch(CLOUD_STATE_URL, {
     method: 'PUT',
     headers,
-    body: JSON.stringify({ state }),
+    body: JSON.stringify(payload),
   });
+
   let body = {};
   try { body = await res.json(); } catch { /* ignore */ }
+
   if (!res.ok) {
     const err = new Error(body?.error || `HTTP ${res.status}`);
     err.status = res.status;
@@ -131,12 +145,25 @@ export async function pushCloudState(state, token, rev) {
 }
 
 /** Best-effort PUT that survives page unload (fetch keepalive); returns false when skipped. */
-export function pushCloudStateOnUnload(state, token, rev) {
-  if (!token) return false;
+export function pushCloudStateOnUnload(state, token, rev, options = {}) {
+  if (!token || rev === null || rev === '' || !Number.isFinite(Number(rev))) return false;
+
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-  if (Number(rev) > 0) headers['If-Match'] = String(rev);
+  headers['If-Match'] = String(rev);
+
+  const payload = options.cursorReset === true
+    ? { state, cursorReset: true }
+    : { state };
+
   try {
-    fetch(CLOUD_STATE_URL, { method: 'PUT', headers, body: JSON.stringify({ state }), keepalive: true });
+    fetch(CLOUD_STATE_URL, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(payload),
+      keepalive: true,
+    });
     return true;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
