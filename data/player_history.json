@@ -33,6 +33,17 @@
       "donations": 777259,
       "donationsReceived": 0,
       "clanCapitalContributions": 1260685
+    },
+    {
+      "date": "2026-12-31",
+      "fetchedAt": "2026-12-31T06:16:34Z",
+      "expLevel": 319,
+      "trophies": 567,
+      "bestTrophies": 4810,
+      "warStars": 737,
+      "donations": 893724,
+      "donationsReceived": 0,
+      "clanCapitalContributions": 1260685
     }
   ]
 }
