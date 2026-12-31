@@ -217,6 +217,9 @@ html[data-theme="day"] {
 /* ============ Base ============ */
 *, *::before, *::after { box-sizing: border-box; }
 html { background: rgb(var(--bg-primary)); }
+@media (pointer: fine) {
+    html { overscroll-behavior: none; }
+}
 body {
     margin: 0;
     background:
@@ -239,15 +242,15 @@ body {
 /* Typography: Clash for everything (user decision); hierarchy comes from
    weight and size, numbers use tabular figures. */
 .display, .medieval { font-family: 'Clash', system-ui, sans-serif; font-weight: 700; letter-spacing: .01em; }
-.content h2, .content h3 { color: rgb(var(--text-primary)); }
+.content h2, .content h3 { color: rgb(var(--text-primary)); text-wrap: balance; }
 .content h2.gold, .content h3.gold { color: rgb(var(--gold-text)); }
 
 /* ============ App shell ============ */
 .app-shell { min-height: 100vh; }
 .main-col { min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
-.content { flex: 1; min-width: 0; width: 100%; max-width: var(--content-max); margin: 0 auto; padding: 16px var(--content-pad, 16px) 48px; }
-@media (min-width: 768px) { :root { --content-pad: 24px; } .content { padding-top: 24px; padding-bottom: 56px; } }
-@media (min-width: 1024px) { :root { --content-pad: 32px; } .content { padding-top: 28px; padding-bottom: 64px; } }
+.content { flex: 1; min-width: 0; width: 100%; max-width: var(--content-max); margin: 0 auto; padding: 16px max(var(--content-pad, 16px), env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) max(var(--content-pad, 16px), env(safe-area-inset-left)); }
+@media (min-width: 768px) { :root { --content-pad: 24px; } .content { padding-top: 24px; padding-bottom: calc(56px + env(safe-area-inset-bottom)); } }
+@media (min-width: 1024px) { :root { --content-pad: 32px; } .content { padding-top: 28px; padding-bottom: calc(64px + env(safe-area-inset-bottom)); } }
 
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 auto; }
 .brand-mark {
@@ -285,10 +288,7 @@ html[data-theme="day"] .icon-moon { display: none; }
     background: var(--wood-shell);
     box-shadow: 0 4px 12px -6px rgb(0 0 0 / .6);
 }
-.topbar-row {
-    display: flex; align-items: center; gap: 12px; height: var(--brand-h);
-    padding: 0 var(--shell-pad);
-}
+.topbar-row { display: flex; align-items: center; gap: 12px; height: var(--brand-h); padding-top: 0; padding-bottom: 0; padding-left: max(var(--shell-pad), env(safe-area-inset-left)); padding-right: max(var(--shell-pad), env(safe-area-inset-right)); }
 .crumb { margin: 0; font-size: 11px; color: rgb(var(--text-secondary)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crumb #crumbClan { color: rgb(var(--gold-text)); font-weight: 600; }
 .view-title { margin: 1px 0 0; font-size: 20px; line-height: 1.2; font-weight: 700; color: rgb(var(--accent-gold-lit)); text-shadow: var(--emboss-gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -316,6 +316,18 @@ html[data-theme="day"] .icon-moon { display: none; }
     .fresh-sub { display: none; }
 }
 @media (max-width: 379px) { .fresh-text { display: none; } .freshness { min-width: 44px; justify-content: center; } }
+
+/* ============ Skip link ============ */
+.skip-link {
+    position: fixed; top: 8px; left: 8px; z-index: 100;
+    padding: 10px 14px; border-radius: 10px;
+    background: rgb(var(--bg-elevated)); color: rgb(var(--text-primary));
+    border: 2px solid rgb(var(--gold-deep));
+    font: 700 13px/1.2 'Clash', system-ui, sans-serif;
+    text-decoration: none;
+    transform: translateY(-160%); transition: transform var(--dur-drop) var(--ease);
+}
+.skip-link:focus { transform: translateY(0); }
 
 /* ============ Focus — 2px, high contrast, every interactive element ============ */
 :focus-visible {
@@ -2746,12 +2758,12 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
     font-variant-numeric: tabular-nums;
 }
 .xp-hero-info { grid-area: info; min-width: 0; display: grid; gap: 6px; }
-.xp-hero-name { margin: 0; font-size: clamp(19px, 2.2vw, 26px); font-weight: 700; line-height: 1.15; color: rgb(var(--text-primary)); overflow-wrap: anywhere; }
+.xp-hero-name { margin: 0; font-size: clamp(19px, 2.2vw, 26px); font-weight: 700; line-height: 1.15; color: rgb(var(--text-primary)); overflow-wrap: anywhere; text-wrap: balance; }
 .xp-hero-tag { margin: 0; font-size: 12px; color: rgb(var(--text-secondary)); font-variant-numeric: tabular-nums; }
 .xp-hero-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .xp-hero-bar-row { grid-area: bar; display: grid; gap: 8px; margin-top: 4px; }
 
-/* Progress bars: .xp-bar is the track, .xp-bar-fill the fill (set --pct).
+/* Progress bars: .xp-bar is the track, .xp-bar-fill the fill (set numeric --p 0..1).
    Variants .gold (default) and .green. Used in hero, stat tiles and log header. */
 .xp-bar {
     height: 18px; border-radius: 999px; overflow: hidden;
@@ -2759,10 +2771,11 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
     box-shadow: inset 0 2px 3px rgb(0 0 0 / .18);
 }
 .xp-bar-fill {
-    display: block; height: 100%; width: var(--pct, 0%); border-radius: 999px;
+    display: block; height: 100%; width: 100%; border-radius: 999px;
     background: linear-gradient(180deg, rgb(var(--accent-gold-lit)), rgb(var(--accent-gold)) 55%, rgb(var(--gold-deep)));
     box-shadow: inset 0 1px 0 rgb(255 255 255 / .55);
-    transition: width var(--dur-card) var(--ease);
+    transform: scaleX(var(--p, 0)); transform-origin: left center;
+    transition: transform var(--dur-card) var(--ease);
 }
 .xp-bar.green .xp-bar-fill { background: linear-gradient(180deg, rgb(var(--accent-green)), rgb(var(--accent-green-deep))); }
 .xp-bar-legend { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: rgb(var(--text-secondary)); font-variant-numeric: tabular-nums; }
@@ -2825,6 +2838,7 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
 .xp-log tbody tr:nth-child(even) td { background: rgb(var(--bg-elevated)); }
 .xp-log tbody tr:hover td { background: rgb(var(--bg-hover)); }
 .xp-log tbody tr:last-child td { border-bottom: 0; }
+.xp-log tbody tr { content-visibility: auto; contain-intrinsic-size: auto 37px; }
 .xp-log .num { text-align: right; font-variant-numeric: tabular-nums; }
 .xp-log td.xp-log-xp { font-weight: 700; color: rgb(var(--gold-text)); }
 .xp-log-actions { display: flex; justify-content: flex-end; gap: 2px; white-space: nowrap; }
@@ -2851,6 +2865,9 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
 .xp-form label, .xp-form .xp-field { display: grid; gap: 6px; min-width: 0; color: rgb(var(--text-secondary)); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
 .xp-form .control-base { width: 100%; min-width: 0; }
 .xp-form-hint { margin: 0; font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; color: rgb(var(--text-secondary)); }
+.field-error { margin: 2px 0 0; font-size: 11px; line-height: 1.35; color: rgb(var(--danger-text)); font-weight: 600; }
+.control-base[aria-invalid="true"] { border-color: rgb(var(--danger)); box-shadow: 0 0 0 3px rgb(var(--danger) / .18); }
+[aria-busy="true"] { cursor: progress; }
 .xp-form-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .xp-btn-primary {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -2879,11 +2896,11 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
 
 
 /* ===== HUD assets from the 99N dashboard (Projects/99N/assets) ===== */
-.hud-icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 2px; padding: 3px 5px; border: 0; background: transparent; cursor: pointer; position: relative; }
+.hud-icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 2px; padding: 3px 5px; border: 0; background: transparent; cursor: pointer; position: relative; touch-action: manipulation; }
 .hud-icon-btn img { display: block; width: 26px; height: 26px; object-fit: contain; filter: drop-shadow(0 1px 0 rgb(0 0 0 / .35)); }
 .hud-icon-btn svg { position: absolute; width: 13px; height: 13px; color: var(--t-white, #fff); }
 .hud-icon-btn:hover img { filter: brightness(1.12) drop-shadow(0 1px 0 rgb(0 0 0 / .35)); }
-.tab-btn { display: inline-flex; align-items: center; gap: 6px; }
+.tab-btn { display: inline-flex; align-items: center; gap: 6px; touch-action: manipulation; }
 .tab-plate { width: 20px; height: 20px; object-fit: contain; opacity: .85; }
 .tab-btn.active .tab-plate { opacity: 1; }
 @media (max-width: 767px) { .tab-plate { display: none; } }
@@ -2918,7 +2935,7 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
 .cal-cell .n { font-weight: 700; font-size: 12px; opacity: .85; text-align: right; }
 .cal-cell .lv { font-weight: 800; font-size: 12.5px; }
 .cal-cell .rate { font-size: 10px; opacity: .75; }
-.cal-cell button.whole { position: absolute; inset: 0; border: 0; background: transparent; cursor: pointer; }
+.cal-cell button.whole { position: absolute; inset: 0; border: 0; background: transparent; cursor: pointer; touch-action: manipulation; }
 .cal-cell.ok { border-left: 3px solid rgb(var(--accent-green, 34 197 94)); }
 .cal-cell.warn { border-left: 3px solid rgb(var(--accent-gold)); }
 .cal-cell.bad { border-left: 3px solid rgb(var(--accent-red, 239 68 68)); }
@@ -2955,7 +2972,8 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
 .cal-wrap { position: relative; overflow: visible; }
 .cal-pop {
     position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 5;
-    max-width: 320px; padding: 10px 12px 12px;
+    max-width: 320px; max-height: min(70vh, 520px); overflow-y: auto; overscroll-behavior: contain;
+    padding: 10px 12px 12px;
     background: rgb(var(--bg-elevated, var(--bg-card))); color: rgb(var(--text-primary));
     border: 2px solid rgb(var(--rim) / .8); border-radius: var(--r-md, 10px);
     box-shadow: var(--shadow-lg, 0 12px 32px rgb(0 0 0 / .35));

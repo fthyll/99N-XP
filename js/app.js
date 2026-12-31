@@ -100,6 +100,30 @@ function clear(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
 }
 
+function clearFieldError(input) {
+  if (!input) return;
+  input.removeAttribute('aria-invalid');
+  const errorId = input.getAttribute('aria-errormessage') || `${input.id || 'field'}-error`;
+  document.getElementById(errorId)?.remove();
+  input.removeAttribute('aria-errormessage');
+  input.removeAttribute('aria-describedby');
+}
+
+function setFieldError(input, message) {
+  if (!input) return;
+  input.setAttribute('aria-invalid', 'true');
+  const errorId = `${input.id || 'field'}-error`;
+  let error = document.getElementById(errorId);
+  if (!error) {
+    error = el('p', { id: errorId, class: 'field-error', role: 'alert' });
+    (input.closest('label') || input.parentElement)?.append(error);
+  }
+  error.textContent = message;
+  input.setAttribute('aria-errormessage', errorId);
+  input.setAttribute('aria-describedby', errorId);
+  input.focus({ preventScroll: true });
+}
+
 // Visibility toggle that works even when the element's CSS sets display
 // (Tailwind/utility classes override the [hidden] attribute).
 function show(node, on, display = '') {
@@ -147,6 +171,24 @@ function toast(msg) {
   if (!host) return null;
   toaster ||= createToaster(host);
   return toaster.show(msg);
+}
+
+async function withBusy(button, busyText, operation) {
+  if (!button) return operation();
+  if (button.dataset.busy === '1') return undefined;
+  const label = button.textContent;
+  button.dataset.busy = '1';
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  if (busyText) button.textContent = busyText;
+  try {
+    return await operation();
+  } finally {
+    delete button.dataset.busy;
+    button.disabled = false;
+    button.removeAttribute('aria-busy');
+    button.textContent = label;
+  }
 }
 
 function persist(meta = {}) {
@@ -619,7 +661,7 @@ function renderHero(info) {
     meta.append(el('span', { class: `xp-chip ${tone}`, text: label }));
   }
   const fill = byId('heroBarFill');
-  if (fill) fill.style.setProperty('--pct', `${pct.toFixed(1)}%`);
+  if (fill) fill.style.setProperty('--p', String((pct / 100).toFixed(4)));
   const bar = byId('heroBar');
   if (bar) bar.setAttribute('aria-valuenow', String(Math.round(pct)));
   setText('heroLegendL', state.level >= 500
@@ -841,10 +883,23 @@ function submitLogForm(e) {
   const dateInput = byId('logDate');
   const xpInput = byId('logXp');
   const rawDate = dateInput?.value || '';
-  const date = DATE_RE.test(rawDate) && parseKey(rawDate) ? rawDate : today;
-  if (date > today) { toast({ text: 'Tanggal tidak boleh di masa depan.', tone: 'error' }); return; }
+  const dateValid = DATE_RE.test(rawDate) && parseKey(rawDate);
+  if (!dateValid) {
+    setFieldError(dateInput, 'Tanggal tidak valid. Pilih tanggal dari kalender.');
+    return;
+  }
+  const date = rawDate;
+  if (date > today) {
+    setFieldError(dateInput, 'Tanggal tidak boleh di masa depan.');
+    return;
+  }
   const amount = Math.floor(Number(xpInput?.value));
-  if (!Number.isFinite(amount) || amount <= 0) { toast({ text: 'Masukkan jumlah XP yang valid.', tone: 'error' }); return; }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    setFieldError(xpInput, 'Masukkan jumlah XP angka lebih dari 0.');
+    return;
+  }
+  clearFieldError(dateInput);
+  clearFieldError(xpInput);
   if (xpInput) xpInput.value = '';
   addToday(amount, date);
 }
@@ -950,6 +1005,8 @@ function doUndo() {
 // ---------- Target Level ----------
 
 let calMonth = null;   // 'YYYY-MM' shown in the level calendar (null = current month)
+let calReturnFocus = null;
+let calDayInfo = new Map();
 
 // Project level day by day from today at the current pace; cache per render.
 function levelByDay() {
@@ -1017,7 +1074,7 @@ function dayStatus(key, today, planLevel, levels) {
 const DAY_STATUS_CHIP = { hit: ['ok', 'Tercapai'], plan: ['warn', 'Rencana'], behind: ['bad', 'Tertinggal'], out: ['', 'Luar periode'] };
 
 // The calendar popover: one card for the selected day, built with el() only.
-function renderCalPop(key, info) {
+function renderCalPop(key, info, { focusClose = true } = {}) {
   const pop = byId('calPop');
   const body = byId('calPopBody');
   if (!pop || !body) return;
@@ -1039,17 +1096,41 @@ function renderCalPop(key, info) {
     btn.addEventListener('click', () => {
       const input = byId('targetDate');
       if (input) { input.value = key; renderTargetDate(); }
-      byId('targetDateOut')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      byId('targetDateOut')?.scrollIntoView({ block: 'nearest', behavior: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     });
     body.append(btn);
   }
   pop.style.display = '';
-  byId('calPopClose')?.focus({ preventScroll: true });
+  if (focusClose) byId('calPopClose')?.focus({ preventScroll: true });
+}
+
+function calendarURL(key, { replace = false } = {}) {
+  const url = new URL(globalThis.location.href);
+  if (key) url.searchParams.set('calDay', key);
+  else url.searchParams.delete('calDay');
+  globalThis.history?.[replace ? 'replaceState' : 'pushState']?.(null, '', url);
+}
+
+function openCalDay(key, info, trigger = null) {
+  calReturnFocus = trigger;
+  calDayInfo.set(key, info);
+  document.querySelectorAll('#calCells .cal-cell.sel').forEach((c) => c.classList.remove('sel'));
+  document.querySelector(`#calCells [data-day="${key}"]`)?.classList.add('sel');
+  calendarURL(key);
+  renderCalPop(key, info);
 }
 
 function hideCalPop() {
   show(byId('calPop'), false);
   document.querySelectorAll('#calCells .cal-cell.sel').forEach((c) => c.classList.remove('sel'));
+}
+
+function closeCalPop({ restoreFocus = true, updateURL = true } = {}) {
+  const trigger = calReturnFocus;
+  hideCalPop();
+  if (updateURL) calendarURL(null, { replace: true });
+  calReturnFocus = null;
+  if (restoreFocus && trigger?.isConnected) trigger.focus({ preventScroll: true });
 }
 
 function shiftCalMonth(delta) {
@@ -1077,6 +1158,7 @@ function renderCalendar() {
   const cells = byId('calCells');
   if (!cells) return;
   clear(cells);
+  calDayInfo.clear();
   const today = todayLocal();
   const todayN = parseDay(today);
   const { perDay, levels } = levelByDay();
@@ -1094,7 +1176,7 @@ function renderCalendar() {
     const key = new Date(dayN * 86400000).toISOString().slice(0, 10);
     const idx = Math.round(dayN - todayN);
     const planned = idx >= 0 && idx < levels.length ? levels[idx] : null;
-    const cell = el('div', { class: 'cal-cell' + (inMonth ? '' : ' off') + (key === today ? ' today' : '') });
+    const cell = el('div', { class: 'cal-cell' + (inMonth ? '' : ' off') + (key === today ? ' today' : ''), dataset: { day: key } });
     cell.append(el('span', { class: 'n', text: String(new Date(dayN * 86400000).getUTCDate()) }));
     // detail numbers exist for every day, planned or not (outside the window uses the plan window)
     const needNext = planned !== null && planned < 500 ? xpNext(planned) : 0;
@@ -1115,12 +1197,10 @@ function renderCalendar() {
       + (planned !== null ? ` · Level ${planned} · ${nf(Math.ceil(perDay))} XP/hari · ${nf(planCum)} XP kumulatif` : '')
       + (needNext ? ` · ${nf(needNext)} XP ke level ${planned + 1}` : '')
       + (logged > 0 ? ` · log ${nf(logged)} XP` : ' · tidak ada log');
+    const dayInfo = { status, planLevel: planned, needNext, planCum, perDay };
+    calDayInfo.set(key, dayInfo);
     const btn = el('button', { type: 'button', class: 'whole', 'aria-label': `Tanggal ${dateFmt(key)}: ${statusLabel}${planned !== null ? `, target Level ${planned}` : ''}, buka detail` });
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('#calCells .cal-cell.sel').forEach((c) => c.classList.remove('sel'));
-      cell.classList.add('sel');
-      renderCalPop(key, { status, planLevel: planned, needNext, planCum, perDay });
-    });
+    btn.addEventListener('click', () => openCalDay(key, dayInfo, btn));
     cell.append(btn);
     cells.append(cell);
   };
@@ -1129,6 +1209,12 @@ function renderCalendar() {
   for (let d = 0; d < daysInMonth; d++) mkCell(first + d, true);
   const tail = (7 - ((lead + daysInMonth) % 7)) % 7;
   for (let d = 1; d <= tail; d++) mkCell(first + daysInMonth - 1 + d, false);
+
+  const deepDay = new URLSearchParams(globalThis.location?.search || '').get('calDay');
+  if (deepDay && calDayInfo.has(deepDay)) {
+    document.querySelector(`#calCells [data-day="${deepDay}"]`)?.classList.add('sel');
+    renderCalPop(deepDay, calDayInfo.get(deepDay), { focusClose: false });
+  }
 }
 
 function renderTargetDate() {
@@ -1208,7 +1294,7 @@ function renderSourceSplit(info) {
     statTile('Total hari ini', nf(split.total), `kuota ${nf(Math.ceil(info.quota))} XP`));
   const pct = split.total > 0 ? (split.donation / split.total) * 100 : 0;
   const bar = byId('sourceSplitBar');
-  if (bar) bar.style.setProperty('--pct', `${pct.toFixed(1)}%`);
+  if (bar) bar.style.setProperty('--p', String((pct / 100).toFixed(4)));
   setText('sourceSplitNote', split.total > 0
     ? `${Math.round(pct)}% XP hari ini dari donasi otomatis · sisa ${nf(split.manual)} XP manual.`
     : 'Belum ada XP tercatat hari ini — donasi otomatis dan entri manual akan muncul di sini.');
@@ -1301,34 +1387,39 @@ function renderSettings(today, force = false) {
 function applySettings(e) {
   e.preventDefault();
   const today = todayLocal();
-  const target = Math.floor(Number(byId('setTarget')?.value));
-  const deadline = byId('setDeadline')?.value || '';
-  const since = byId('setStart')?.value || '';
-  const startLevel = Math.floor(Number(byId('setStartLevel')?.value));
+  const targetInput = byId('setTarget');
+  const deadlineInput = byId('setDeadline');
+  const startInput = byId('setStart');
+  const startLevelInput = byId('setStartLevel');
+  const target = Math.floor(Number(targetInput?.value));
+  const deadline = deadlineInput?.value || '';
+  const since = startInput?.value || '';
+  const startLevel = Math.floor(Number(startLevelInput?.value));
   if (!Number.isFinite(target) || target <= state.level || target > 500) {
-    toast({ text: `Target harus di antara level ${Math.min(500, state.level + 1)} dan 500.`, tone: 'error' });
+    setFieldError(targetInput, `Target harus di antara level ${Math.min(500, state.level + 1)} dan 500.`);
     return;
   }
   if (!DATE_RE.test(deadline) || !parseKey(deadline) || deadline < today) {
-    toast({ text: 'Deadline harus tanggal hari ini atau setelahnya.', tone: 'error' });
+    setFieldError(deadlineInput, 'Deadline harus tanggal hari ini atau setelahnya.');
     return;
   }
   if (!DATE_RE.test(since) || !parseKey(since)) {
-    toast({ text: 'Tanggal mulai tidak valid.', tone: 'error' });
+    setFieldError(startInput, 'Tanggal mulai tidak valid.');
     return;
   }
   if (since > deadline) {
-    toast({ text: 'Tanggal mulai harus sebelum deadline.', tone: 'error' });
+    setFieldError(deadlineInput, 'Tanggal mulai harus sebelum atau sama dengan deadline.');
     return;
   }
   if (!Number.isFinite(startLevel) || startLevel < 1 || startLevel > 500) {
-    toast({ text: 'Level awal harus antara 1 dan 500.', tone: 'error' });
+    setFieldError(startLevelInput, 'Level awal harus antara 1 dan 500.');
     return;
   }
   if (startLevel >= target) {
-    toast({ text: 'Level awal harus di bawah target.', tone: 'error' });
+    setFieldError(startLevelInput, 'Level awal harus di bawah target.');
     return;
   }
+  [targetInput, deadlineInput, startInput, startLevelInput].forEach(clearFieldError);
   // level seeds validateState's clamp/startLevel cap; it re-derives level/xp from the log.
   const candidate = {
     ...state,
@@ -1411,6 +1502,8 @@ function markActiveTab(tab) {
   document.querySelectorAll('.tab-btn').forEach((b) => {
     const on = b === tab;
     b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.tabIndex = on ? 0 : -1;
     if (on) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   });
@@ -1478,7 +1571,22 @@ function render() {
 
 function bindStaticEvents() {
   for (const view of VIEWS) {
-    byId(`tab-${view}`)?.addEventListener('click', () => switchView(view));
+    const tab = byId(`tab-${view}`);
+    tab?.addEventListener('click', () => switchView(view));
+    tab?.addEventListener('keydown', (event) => {
+      const tabs = VIEWS.map((id) => byId(`tab-${id}`)).filter(Boolean);
+      const index = tabs.indexOf(event.currentTarget);
+      let nextIndex = index;
+      if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+      else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+      else if (event.key === 'Home') nextIndex = 0;
+      else if (event.key === 'End') nextIndex = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      const nextTab = tabs[nextIndex];
+      nextTab.focus();
+      switchView(nextTab.id.replace('tab-', ''));
+    });
   }
   window.addEventListener('hashchange', () => {
     if (window.location.hash !== routedHash) applyRoute();
@@ -1488,6 +1596,7 @@ function bindStaticEvents() {
     const html = document.documentElement;
     const next = html.dataset.theme === 'day' ? 'night' : 'day';
     html.dataset.theme = next;
+    document.getElementById('themeColor')?.setAttribute('content', next === 'day' ? '#DED4BE' : '#1F1811');
     saveTheme(next);
     renderChart(todayLocal());
   });
@@ -1495,6 +1604,7 @@ function bindStaticEvents() {
     const next = osTheme(readTheme(), e.matches);
     if (!next || document.documentElement.dataset.theme === next) return;
     document.documentElement.dataset.theme = next;
+    document.getElementById('themeColor')?.setAttribute('content', next === 'day' ? '#DED4BE' : '#1F1811');
     renderChart(todayLocal());
     renderDonationLog();
   });
@@ -1515,17 +1625,31 @@ function bindStaticEvents() {
   byId('calcLogBtn')?.addEventListener('click', logDonation);
 
   byId('targetDate')?.addEventListener('input', renderTargetDate);
-  byId('calPrev')?.addEventListener('click', () => { hideCalPop(); shiftCalMonth(-1); });
-  byId('calNext')?.addEventListener('click', () => { hideCalPop(); shiftCalMonth(1); });
-  byId('calPopClose')?.addEventListener('click', hideCalPop);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideCalPop(); });
+  byId('calPrev')?.addEventListener('click', () => { closeCalPop({ restoreFocus: false }); shiftCalMonth(-1); });
+  byId('calNext')?.addEventListener('click', () => { closeCalPop({ restoreFocus: false }); shiftCalMonth(1); });
+  byId('calPopClose')?.addEventListener('click', () => closeCalPop());
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCalPop(); });
+  window.addEventListener('popstate', () => {
+    const key = new URLSearchParams(globalThis.location?.search || '').get('calDay');
+    if (key && calDayInfo.has(key)) {
+      document.querySelectorAll('#calCells .cal-cell.sel').forEach((c) => c.classList.remove('sel'));
+      document.querySelector(`#calCells [data-day="${key}"]`)?.classList.add('sel');
+      renderCalPop(key, calDayInfo.get(key), { focusClose: false });
+    } else {
+      closeCalPop({ restoreFocus: false, updateURL: false });
+    }
+  });
+  document.addEventListener('input', (event) => {
+    const field = event.target?.closest?.('input, select, textarea');
+    if (field) clearFieldError(field);
+  });
   byId('settingsForm')?.addEventListener('submit', applySettings);
   byId('settingsForm')?.addEventListener('input', (e) => {
     if (e.target?.dataset) e.target.dataset.dirty = '1';
   });
   byId('resetBtn')?.addEventListener('click', resetAll);
 
-  byId('cloudSaveBtn')?.addEventListener('click', async () => {
+  byId('cloudSaveBtn')?.addEventListener('click', (event) => withBusy(event.currentTarget, 'Menyimpan…', async () => {
     const input = byId('cloudTokenInput');
     const token = String(input?.value || '').trim();
     if (!token) {
@@ -1547,9 +1671,9 @@ function bindStaticEvents() {
       writeCloudToken('');
       paintCloud();
     }
-  });
-  byId('cloudPullBtn')?.addEventListener('click', () => { pullCloud(true); });
-  byId('cloudPushBtn')?.addEventListener('click', () => { flushCloudPush(false); });
+  }));
+  byId('cloudPullBtn')?.addEventListener('click', (event) => withBusy(event.currentTarget, 'Menarik…', () => pullCloud(true)));
+  byId('cloudPushBtn')?.addEventListener('click', (event) => withBusy(event.currentTarget, 'Mengirim…', () => flushCloudPush(false)));
 
   // Live data: re-check when the tab regains focus (debounced) and push any
   // pending cloud change as soon as the network is back; keepalive PUT on unload.

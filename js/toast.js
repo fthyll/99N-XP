@@ -45,7 +45,7 @@ export function createToaster(host, { clock = globalThis, duration = 4000 } = {}
         const close = doc.createElement('button');
         close.type = 'button';
         close.className = 'toast-close';
-        close.setAttribute('aria-label', 'Dismiss notification');
+        close.setAttribute('aria-label', 'Tutup notifikasi');
         close.textContent = '×';
         close.addEventListener('click', () => dismiss(el));
         el.appendChild(close);
