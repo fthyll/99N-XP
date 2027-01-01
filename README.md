@@ -35,7 +35,7 @@ XP progress per level is **not** exposed by the Clash of Clans API — the track
 UI notes:
 
 - **Kalender detail**: tiap hari punya status (Tercapai / Rencana / Tertinggal / Luar periode) — hari lampau dibandingkan dengan level hasil replay log, hari ini dengan kuota, hari depan dengan pace. Klik tanggal membuka `#calPop`: level rencana, XP tercatat (dengan porsi donasi), XP per level, kumulatif rencana, dan tombol "Isi ke Target per tanggal".
-- **Sumber XP dipisah**: XP donasi otomatis tersimpan per hari di `state.donationLog`, sisanya XP manual di `state.log` — angka "Hari ini" dan grafik donasi jadi satu sumber, bukan dua salinan.
+- **Sumber XP dipisah**: XP donasi dari kalkulator manual tersimpan per hari di `state.donationLog`, sisanya XP log lainnya di `state.log` — angka "Hari ini" dan grafik donasi jadi satu sumber, bukan dua salinan.
 - **Estimasi sisa XP di game**: `js/xp-rates.js` hanya berisi rate yang benar-benar terdokumentasi (donasi: troop 1, spell 5, siege 30). Rate upgrade bangunan/hero/achievement masih `null` → panel menampilkan "Data XP upgrade belum tersedia", bukan angka tebakan.
 - **Tanggal WIB**: semua tanggal di UI (termasuk judul popover kalender dan kumulatif pace) dibaca sebagai tanggal kalender WIB (Asia/Jakarta), bukan UTC.
 
@@ -96,7 +96,7 @@ assets/                    Clash font, XP badge, clan badge, item icons, Chart.j
 ## Limitations & known gaps (frontend)
 
 - The hero progress bar shows XP logged into the tracker (the CoC API does not expose XP), so it stays at 0% until XP is logged or synced from D1; the legend shows `Level L → L+1 · N%`.
-- Donation rule: every +72 live-API donations adds 80 XP to today's log. The baseline (`donationCursor`) is set the first time donations are seen, so donations earned before that are not converted; a season reset (donations drop) just re-baselines.
+- Automatic XP conversion from the live donation counter is disabled: the API count is not troop/spell housing space, so the old `72 donations -> 80 XP` heuristic could over-count. Use the donation calculator (`1 XP/housing` troops, `5 XP/housing` spells, `30 XP/siege`) to record donation XP explicitly; legacy `donationCursor` state is retained for history but no longer drives XP writes.
 - Live `expLevel` only advances milestones up to `target`; a live level above the target is ignored until the target is raised in Pengaturan.
 - When the live API is unreachable, the Snapshot card falls back to `data/player.json` (cron every 3 hours) and is labelled `Snapshot cadangan (cron 3 jam)`.
 - Cloud push is conflict-aware (`If-Match: <rev>`); a `409` shows `Versi lain yang lebih baru di awan` + `Tarik ulang`. The keepalive PUT on unload is best-effort and skipped while a conflict is unresolved.

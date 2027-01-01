@@ -2,7 +2,7 @@
 // XP math lives in js/xp.js; this module only renders state + wires events.
 // All dynamic DOM goes through el()/textContent — never innerHTML.
 import {
-  xpNext, totalXP, levelAtTotalXP, addXP, undo, setLogEntry, markLevel, pace, donationXP, validateState, defaultState, donationSync, isDonationReset, targetByDate,
+  xpNext, totalXP, levelAtTotalXP, addXP, undo, setLogEntry, markLevel, pace, donationXP, validateState, defaultState, targetByDate,
   recordDonationLog, sourceSplit, reconcileDonationCursor,
 } from './xp.js';
 import { freshness } from './freshness.js';
@@ -457,7 +457,6 @@ async function syncData(silent = false) {
     live = next;
     liveFailed = false;
     const levelled = applyLiveLevel();
-    applyDonationXP();
     paintFreshness();
     await loadHistory();
     render();
@@ -484,7 +483,6 @@ async function retryLive() {
     live = await fetchPlayer(true);
     liveFailed = false;
     applyLiveLevel();
-    applyDonationXP();
     toast({ text: 'Snapshot pemain dimuat.', tone: 'good' });
   } catch {
     liveFailed = true;
@@ -509,48 +507,10 @@ function applyLiveLevel() {
   return true;
 }
 
-// Donation rule: every +72 donations (live API `player.donations`) adds 80 XP to
-// today's log. Baseline is set on first sight (no retro XP); a season reset
-// (donations < cursor) just re-baselines. Remainder <72 is carried forward.
-function applyDonationXP() {
-  // The committed JSON snapshot can be hours behind the live worker. Never let
-  // fallback data move the donation high-water mark or trigger a reset.
-  if (live?.live === false) return 0;
-  const d = Math.floor(Number(live?.player?.donations));
-  if (!Number.isFinite(d)) return 0;
-
-  const previousCursor = Number(state.donationCursor);
-  const hasCursor = Number.isFinite(previousCursor) && previousCursor > 0;
-  const plausibleReset = isDonationReset(state.donationCursor, d);
-  // A small backwards move is a stale read, not a season reset. Keep the
-  // current cursor and wait for a newer live value.
-  if (hasCursor && d < previousCursor && !plausibleReset) return 0;
-
-  const res = donationSync(d, state.donationCursor);
-  if (!res) return 0;
-  if (state.donationCursor === res.cursor && res.xp === 0) return 0;
-  const donationReset = plausibleReset && res.cursor < previousCursor;
-
-  let next = { ...state, donationCursor: res.cursor };
-  if (res.xp > 0) {
-    const before = next.level;
-    next = addXP(next, res.xp, todayLocal());
-    next = { ...next, donationCursor: res.cursor };
-    // provenance stays in the same ledger: donation XP per day lives in state.donationLog
-    next = typeof recordDonationLog === 'function'
-      ? recordDonationLog(next, todayLocal(), res.xp)
-      : next;
-    state = next;
-    persist({ cursorReset: false });
-    const units = Math.round(res.xp / 80);
-    toast({ text: `Donasi +${nf(units * 72)} → +${nf(res.xp)} XP${state.level > before ? ` · naik ke level ${state.level}!` : ''}`, tone: 'good' });
-    return res.xp;
-  }
-
-  state = next;
-  persist({ cursorReset: donationReset });
-  return 0;
-}
+// Automatic XP conversion from the live donation counter is intentionally
+// disabled: the API exposes donation count, not troop/spell housing space, so
+// the old 72 donations -> 80 XP heuristic could over-count. Donation XP is
+// recorded only from the explicit calculator below.
 
 // ---------- donation XP log (per day, local) ----------
 
@@ -609,7 +569,7 @@ function renderDonationLog() {
       list.append(el('div', { class: 'xp-log-line' },
         el('span', { text: dateFmt(e.date) }),
         el('strong', { text: `+${nf(e.xp)} XP` }),
-        el('span', { class: 'xp-form-hint', text: `${nf(Math.round(e.xp / 80))} × 72 donasi` })));
+        el('span', { class: 'xp-form-hint', text: 'XP donasi tercatat' })));
     }
   }
   const canvas = byId('donationChart');
@@ -799,11 +759,7 @@ function renderLive() {
     ['Clan', p.clan?.name || '—', p.clan ? `Level ${p.clan.clanLevel} · ${p.clan.tag}` : 'Tidak ada data clan', tileIcon('assets/ui/clan-castle.webp', 'Clan')],
   ];
   if (body) for (const [label, value, sub, icon] of tiles) body.append(statTile(label, value, sub, icon));
-  const cursor = Number.isFinite(Number(state.donationCursor)) ? Number(state.donationCursor) : null;
-  const donations = Math.floor(Number(p.donations));
-  setText('donationRuleText', cursor == null
-    ? 'Aturan donasi otomatis: setiap +72 donasi → +80 XP ke log hari ini (baseline diset saat pertama terpantau).'
-    : `Aturan donasi otomatis: setiap +72 donasi → +80 XP · terkonversi s.d. ${nf(cursor)} donasi · pending ${Number.isFinite(donations) ? nf(Math.max(0, donations - cursor)) : '—'} donasi`);
+  setText('donationRuleText', 'Auto-konversi jumlah donasi dimatikan. Gunakan kalkulator donasi di bawah untuk mencatat XP resmi berdasarkan troop, spell, dan siege.');
 }
 
 // ---------- Pace chart ----------
@@ -1275,15 +1231,15 @@ function renderSourceSplit(info) {
   }
   clear(grid);
   grid.append(
-    statTile('Donasi otomatis', nf(split.donation), 'dari API donasi (72 → 80 XP)'),
-    statTile('Manual', nf(split.manual), 'entri log / kalkulator'),
+    statTile('Donasi', nf(split.donation), 'kalkulator donasi manual'),
+    statTile('Manual', nf(split.manual), 'entri log XP lainnya'),
     statTile('Total hari ini', nf(split.total), `kuota ${nf(Math.ceil(info.quota))} XP`));
   const pct = split.total > 0 ? (split.donation / split.total) * 100 : 0;
   const bar = byId('sourceSplitBar');
   if (bar) bar.style.setProperty('--p', String((pct / 100).toFixed(4)));
   setText('sourceSplitNote', split.total > 0
-    ? `${Math.round(pct)}% XP hari ini dari donasi otomatis · sisa ${nf(split.manual)} XP manual.`
-    : 'Belum ada XP tercatat hari ini — donasi otomatis dan entri manual akan muncul di sini.');
+    ? `${Math.round(pct)}% XP hari ini dari donasi yang dicatat via kalkulator · sisa ${nf(split.manual)} XP dari sumber manual.`
+    : 'Belum ada XP tercatat hari ini — entri log dan kalkulator donasi akan muncul di sini.');
 }
 
 // ---------- Sumber XP ----------
@@ -1332,7 +1288,12 @@ function renderCalc(info) {
 function logDonation() {
   const total = donationXP(calcValues());
   if (total <= 0) { toast({ text: 'Isi jumlah troop, spell, atau siege terlebih dahulu.', tone: 'error' }); return; }
-  addToday(total);
+  const today = todayLocal();
+  const before = state.level;
+  const next = recordDonationLog(addXP(state, total, today), today, total);
+  commit(next);
+  if (state.level > before) toast({ text: `Donasi tercatat · naik ke level ${state.level}!`, tone: 'good' });
+  else toast({ text: `Donasi +${nf(total)} XP dicatat untuk ${dateFmt(today)}.`, tone: 'good' });
 }
 
 // ---------- Pengaturan ----------
@@ -1741,7 +1702,6 @@ async function init() {
   }
 
   applyLiveLevel();
-  applyDonationXP();
   if (loaded.fresh && cloudToken() && cloudStateRev === 0) persist();
   else if (loaded.fresh && !cloudToken()) persist();
   applyRoute();

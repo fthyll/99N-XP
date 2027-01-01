@@ -118,7 +118,7 @@ test('cloud conflicts back up local state and pull before pushes resume', () => 
   const init = app.match(/async function init\(\) \{([\s\S]*?)\n\}/)?.[1] || '';
   assert.ok(init.includes('state = withReconciledCursor(remote)'), 'startup must take canonical cloud state');
   assert.ok(!init.includes('scheduleCloudPush()'), 'startup must not auto-push unverified local state');
-  assert.ok(init.indexOf('state = withReconciledCursor(remote)') < init.indexOf('applyDonationXP()'), 'pull cloud before applying fresh live donation deltas');
+  assert.ok(init.indexOf('state = withReconciledCursor(remote)') < init.indexOf('applyLiveLevel()'), 'pull cloud before applying live level mutation');
   assert.match(init, /cloudInfo = \{ rev: cloudRev[\s\S]*?cloudStateRev = cloudRev[\s\S]*?writeSyncedRev\(cloudRev\)/);
   assert.ok(init.includes('D1 is canonical on every boot'), 'document cloud canonical behavior');
 });
@@ -131,9 +131,19 @@ test('cloud adoption reconciles donation cursor before replacing state', () => {
   assert.equal((app.match(/state = withReconciledCursor\(remote\)/g) || []).length, 3);
 });
 
-test('unload and intentional cursor resets carry revision/reset metadata', () => {
+test('automatic donation-count XP conversion is disabled; calculator remains manual', () => {
+  assert.ok(!app.includes('applyDonationXP'), 'automatic donation sync function/calls must be removed');
+  assert.ok(!app.includes('donationSync('), 'app must not convert live donation counts automatically');
+  assert.ok(!app.includes('isDonationReset('), 'stale donation reset heuristic is no longer used by the UI');
+  assert.match(app, /Auto-konversi jumlah donasi dimatikan/);
+  assert.match(app, /function logDonation\(\)[\s\S]*?recordDonationLog\(addXP\(state, total, today\), today, total\)/);
+  assert.match(html, /id="calcTroops"/);
+  assert.match(html, /id="calcSpells"/);
+  assert.match(html, /id="calcSieges"/);
+});
+
+test('unload and intentional resets carry revision/reset metadata', () => {
   assert.match(app, /let cloudPushMeta = \{\}/);
-  assert.match(app, /persist\(\{ cursorReset: donationReset \}\)/);
   assert.match(app, /cursorReset: cloudPushMeta\.cursorReset === true/);
   assert.match(app, /if \(token && cloudDirty && cloudStateRev !== null\)/);
   assert.match(app, /pushCloudStateOnUnload\(state, token, cloudStateRev, cloudPushMeta\)/);
