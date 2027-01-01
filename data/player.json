@@ -1,12 +1,12 @@
 {
-  "fetchedAt": "2026-12-31T23:34:31Z",
+  "fetchedAt": "2027-01-01T06:50:20Z",
   "source": "https://ninety9n-live.m-fatihyumna20.workers.dev/api/player/%239090VYJLJ",
   "player": {
     "tag": "#9090VYJLJ",
     "name": "VEYx99N",
     "townHallLevel": 18,
-    "expLevel": 322,
-    "trophies": 583,
+    "expLevel": 324,
+    "trophies": 605,
     "bestTrophies": 4810,
     "warStars": 737,
     "attackWins": 0,
@@ -16,7 +16,7 @@
     "bestBuilderBaseTrophies": 3011,
     "role": "leader",
     "warPreference": "in",
-    "donations": 1104901,
+    "donations": 1233847,
     "donationsReceived": 0,
     "clanCapitalContributions": 1260685,
     "clan": {
@@ -914,35 +914,35 @@
       {
         "name": "Empire Builder",
         "stars": 3,
-        "value": 13,
+        "value": 14,
         "target": 4,
         "village": "home"
       },
       {
         "name": "Wall Buster",
         "stars": 3,
-        "value": 283013,
+        "value": 283221,
         "target": 2000,
         "village": "home"
       },
       {
         "name": "Humiliator",
         "stars": 3,
-        "value": 7959,
+        "value": 8034,
         "target": 2000,
         "village": "home"
       },
       {
         "name": "Union Buster",
         "stars": 3,
-        "value": 40013,
+        "value": 40611,
         "target": 2500,
         "village": "home"
       },
       {
         "name": "Conqueror",
         "stars": 3,
-        "value": 9280,
+        "value": 9437,
         "target": 5000,
         "village": "home"
       },
@@ -956,21 +956,21 @@
       {
         "name": "Friend in Need",
         "stars": 3,
-        "value": 2465724,
+        "value": 2536734,
         "target": 25000,
         "village": "home"
       },
       {
         "name": "Mortar Mauler",
         "stars": 3,
-        "value": 32140,
+        "value": 32673,
         "target": 5000,
         "village": "home"
       },
       {
         "name": "Heroic Heist",
         "stars": 3,
-        "value": 63484827,
+        "value": 64585144,
         "target": 1000000,
         "village": "home"
       },
@@ -984,14 +984,14 @@
       {
         "name": "X-Bow Exterminator",
         "stars": 3,
-        "value": 27224,
+        "value": 27685,
         "target": 2500,
         "village": "home"
       },
       {
         "name": "Firefighter",
         "stars": 3,
-        "value": 19163,
+        "value": 19459,
         "target": 5000,
         "village": "home"
       },
@@ -1012,14 +1012,14 @@
       {
         "name": "Anti-Artillery",
         "stars": 3,
-        "value": 5510,
+        "value": 5529,
         "target": 2000,
         "village": "home"
       },
       {
         "name": "Sharing is caring",
         "stars": 3,
-        "value": 119897,
+        "value": 123437,
         "target": 10000,
         "village": "home"
       },
@@ -1110,21 +1110,21 @@
       {
         "name": "Shattered and Scattered",
         "stars": 3,
-        "value": 12438,
+        "value": 12647,
         "target": 4000,
         "village": "home"
       },
       {
         "name": "Not So Easy This Time",
         "stars": 3,
-        "value": 6321,
+        "value": 6396,
         "target": 2000,
         "village": "home"
       },
       {
         "name": "Bust This!",
         "stars": 3,
-        "value": 26990,
+        "value": 27565,
         "target": 2500,
         "village": "home"
       },
@@ -1138,7 +1138,7 @@
       {
         "name": "Siege Sharer",
         "stars": 3,
-        "value": 59491,
+        "value": 61261,
         "target": 5000,
         "village": "home"
       },
@@ -1159,14 +1159,14 @@
       {
         "name": "Counterspell",
         "stars": 3,
-        "value": 11032,
+        "value": 11238,
         "target": 4000,
         "village": "home"
       },
       {
         "name": "Monolith Masher",
         "stars": 3,
-        "value": 5351,
+        "value": 5423,
         "target": 2000,
         "village": "home"
       },
@@ -1187,28 +1187,28 @@
       {
         "name": "Multi-Archer Tower Terminator",
         "stars": 3,
-        "value": 9023,
+        "value": 9363,
         "target": 5000,
         "village": "home"
       },
       {
         "name": "Ricochet Cannon Crusher",
         "stars": 3,
-        "value": 8722,
+        "value": 9088,
         "target": 5000,
         "village": "home"
       },
       {
         "name": "Firespitter Finisher",
-        "stars": 2,
-        "value": 3925,
+        "stars": 3,
+        "value": 4146,
         "target": 4000,
         "village": "home"
       },
       {
         "name": "Multi-Gear Tower Trampler",
         "stars": 2,
-        "value": 1849,
+        "value": 1951,
         "target": 2000,
         "village": "home"
       },
@@ -1222,7 +1222,7 @@
       {
         "name": "Crafter’s Nightmare",
         "stars": 3,
-        "value": 4763,
+        "value": 4882,
         "target": 2000,
         "village": "home"
       },
