@@ -3018,6 +3018,7 @@ html[data-theme="day"] #toggleOpponent .wr-crest { --wood-lit: 96 88 76; }
 .target-cell.mile .lv { color: rgb(var(--gold-text)); }
 .target-cell.done { border-color: rgb(var(--success) / .75); background: rgb(var(--success) / .13); }
 .target-cell.done .lv { color: rgb(var(--success-text)); }
+.target-cell .cut-label { font-weight: 900; letter-spacing: .12em; color: rgb(var(--success-text)); }
 .target-cell.is-today { outline: 2px solid rgb(var(--accent-gold)); outline-offset: 1px; }
 .target-cell-empty { min-height: 0; border: 0; background: transparent; box-shadow: none; }
 @media (max-width: 980px) {

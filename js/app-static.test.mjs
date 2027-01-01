@@ -170,7 +170,9 @@ test('target calendar matches the stats-sidebar inclusive schedule design', () =
   assert.match(html, /<div class="cal-weekdays"[\s\S]*?<span>Min<\/span>[\s\S]*?<span>Sab<\/span>/);
   assert.match(app, /const dayCount = Math\.max\(1, Math\.round\(deadlineN - todayN\) \+ 1\)/);
   assert.match(app, /levelAtTotalXP\(currentTotal \+ perDay \* \(i \+ 1\)\)/);
-  assert.match(app, /class: `cal-cell target-cell\$\{i === 0 \? ' is-today' : ''\}\$\{isLast \? ' done' : ''\}\$\{isMile \? ' mile' : ''\}`/);
+  assert.match(app, /class: `cal-cell target-cell\$\{i === 0 \? ' is-today' : ''\}\$\{reachedTarget \? ' done cut' : ''\}\$\{isMile && !reachedTarget \? ' mile' : ''\}`/);
+  assert.match(app, /const reachedTarget = projected\.level >= state\.target/);
+  assert.match(app, /el\('div', \{ class: 'xp cut-label', text: 'CUT' \}\)/);
   assert.match(css, /\.target-layout \{[^}]*grid-template-columns: minmax\(280px, 360px\) minmax\(0, 1fr\)/);
   assert.match(css, /\.target-cell \.lv \{[^}]*font-size: 22px/);
 });
