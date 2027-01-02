@@ -131,15 +131,16 @@ test('cloud adoption reconciles donation cursor before replacing state', () => {
   assert.equal((app.match(/state = withReconciledCursor\(remote\)/g) || []).length, 3);
 });
 
-test('automatic donation-count XP conversion is disabled; calculator remains manual', () => {
-  assert.ok(!app.includes('applyDonationXP'), 'automatic donation sync function/calls must be removed');
-  assert.ok(!app.includes('donationSync('), 'app must not convert live donation counts automatically');
-  assert.ok(!app.includes('isDonationReset('), 'stale donation reset heuristic is no longer used by the UI');
-  assert.match(app, /Auto-konversi jumlah donasi dimatikan/);
+test('automatic donation-count XP conversion uses the verified 72 -> 80 rule', () => {
+  assert.match(app, /function applyDonationXP\(\)/);
+  assert.match(app, /const res = donationSync\(d, state\.donationCursor\)/);
+  assert.match(app, /donationReset = plausibleReset && res\.cursor < previousCursor/);
+  assert.match(app, /applyDonationXP\(\);/);
   assert.match(app, /function logDonation\(\)[\s\S]*?recordDonationLog\(addXP\(state, total, today\), today, total\)/);
   assert.match(html, /id="calcTroops"/);
   assert.match(html, /id="calcSpells"/);
   assert.match(html, /id="calcSieges"/);
+  assert.match(html, /Aturan donasi otomatis: setiap \+72 donasi → \+80 XP/);
 });
 
 test('unload and intentional resets carry revision/reset metadata', () => {

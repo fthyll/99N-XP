@@ -96,7 +96,7 @@ assets/                    Clash font, XP badge, clan badge, item icons, Chart.j
 ## Limitations & known gaps (frontend)
 
 - The hero progress bar shows XP logged into the tracker (the CoC API does not expose XP), so it stays at 0% until XP is logged or synced from D1; the legend shows `Level L → L+1 · N%`.
-- Automatic XP conversion from the live donation counter is disabled: the API count is not troop/spell housing space, so the old `72 donations -> 80 XP` heuristic could over-count. Use the donation calculator (`1 XP/housing` troops, `5 XP/housing` spells, `30 XP/siege`) to record donation XP explicitly; legacy `donationCursor` state is retained for history but no longer drives XP writes.
+- Donation rule: every +72 live-API donations adds 80 XP to today's log (confirmed by in-game screenshots). A small backwards read is ignored as stale; a large drop (<= 50% of cursor) is treated as a season reset and re-baselined with an explicit `cursorReset` envelope. The manual donation calculator (`1 XP/housing` troops, `5 XP/housing` spells, `30 XP/siege`) still records extra donation XP explicitly.
 - Live `expLevel` only advances milestones up to `target`; a live level above the target is ignored until the target is raised in Pengaturan.
 - When the live API is unreachable, the Snapshot card falls back to `data/player.json` (cron every 3 hours) and is labelled `Snapshot cadangan (cron 3 jam)`.
 - Cloud push is conflict-aware (`If-Match: <rev>`); a `409` shows `Versi lain yang lebih baru di awan` + `Tarik ulang`. The keepalive PUT on unload is best-effort and skipped while a conflict is unresolved.

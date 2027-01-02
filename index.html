@@ -158,7 +158,7 @@
                 <p>Periksa koneksi lalu coba lagi — data live dibaca dari <code translate="no">data/player.json</code>.</p>
                 <button type="button" id="liveRetry" class="btn-reset">Coba lagi</button>
               </div>
-              <p id="donationRuleText" class="xp-form-hint">Auto-konversi jumlah donasi dimatikan. Gunakan kalkulator donasi untuk XP resmi berdasarkan housing space.</p>
+              <p id="donationRuleText" class="xp-form-hint">Aturan donasi otomatis: setiap +72 donasi → +80 XP ke log hari ini.</p>
               <p class="xp-form-hint">Progres XP di tracker ini diisi manual: API Clash of Clans hanya memberi level, bukan XP per level. Snapshot dipakai untuk level live dan statistik pemain.</p>
             </div>
           </div>
@@ -357,7 +357,7 @@
               <h2>Riwayat XP Donasi</h2>
               <span id="donLogChip" class="xp-chip">—</span>
             </div>
-            <p class="xp-form-hint">Auto-konversi dari jumlah donasi API dimatikan karena jumlah donasi bukan housing space. Gunakan kalkulator ini untuk mencatat XP donasi resmi: troop 1 XP/housing, spell 5 XP/housing, siege 30 XP/unit.</p>
+            <p class="xp-form-hint">Setiap refresh data live: tiap +72 donasi → +80 XP dicatat ke log hari ini (dari donasi API). Kalkulator di bawah mencatat XP donasi manual berdasarkan troop 1 XP/housing, spell 5 XP/housing, siege 30 XP/unit.</p>
             <div class="bg-inset mt-3" style="position:relative;height:220px;padding:8px">
               <canvas id="donationChart" role="img" aria-label="Grafik XP dari donasi per hari"></canvas>
             </div>
