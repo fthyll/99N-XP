@@ -1,16 +1,12 @@
-// js/charts.js — pace line chart for the 99N-XP tracker.
+// js/charts.js — Chart.js helpers for the 99N-XP tracker.
 // Chart.js comes from the local UMD bundle (window.Chart). Colours are read
 // from the CSS custom properties at draw time, so the day/night toggle simply
 // redraws with the new tokens. One instance at a time; destroy before redraw.
-import { totalXP } from './xp.js';
 
 const DAY = 86400000;
-const MAX_POINTS = 1500;          // guard against a runaway start/deadline span
 const CHART_FONT = 'Clash, system-ui, sans-serif';
 const numFull = new Intl.NumberFormat('id-ID');
 const num1 = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
-
-let chart = null;
 
 const dayNum = (s) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s ?? ''));
@@ -68,108 +64,6 @@ const compact = (v) => {
   if (Math.abs(n) >= 1e3) return `${Math.round(n / 1e3)} rb`;
   return String(Math.round(n));
 };
-
-/**
- * Daily series from start.since to deadline:
- *   plan   — linear cumulative plan (0 -> total plan XP at the deadline)
- *   actual — cumulative log XP, up to today (null for future days)
- * Returns null when the date span is unusable.
- */
-export function buildSeries(state, today) {
-  const start = dayNum(state?.start?.since);
-  const dl = dayNum(state?.deadline);
-  const now = dayNum(today);
-  if (start === null || dl === null || now === null || dl <= start || dl - start > MAX_POINTS) return null;
-  const startLevel = Math.min(500, Math.max(1, Math.floor(Number(state.start?.level) || 1)));
-  const target = Math.min(500, Math.max(startLevel, Math.floor(Number(state.target) || 500)));
-  const planTotal = Math.max(0, totalXP(target) - totalXP(startLevel));
-  const span = dl - start;
-  const log = state.log && typeof state.log === 'object' ? state.log : {};
-  const labels = [], plan = [], actual = [];
-  let cum = 0;
-  for (let d = start; d <= dl; d++) {
-    const key = dateStr(d);
-    labels.push(key);
-    plan.push(Math.round((planTotal * (d - start)) / span));
-    if (d <= now) {
-      const v = Math.floor(Number(log[key]) || 0);
-      if (v > 0) cum += v;
-      actual.push(cum);
-    } else actual.push(null);
-  }
-  return { labels, plan, actual, planTotal };
-}
-
-export function destroyPaceChart() {
-  if (chart) { chart.destroy(); chart = null; }
-}
-
-/** Draw (or redraw) the pace chart on `canvas`. False when Chart.js is absent. */
-export function drawPaceChart(canvas, series) {
-  destroyPaceChart();
-  const Ctor = globalThis.Chart;
-  if (!canvas || !series || typeof Ctor !== 'function') return false;
-  const th = chartTheme();
-  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const tickFont = { family: CHART_FONT, size: 11 };
-  const tipFont = { family: CHART_FONT, size: 12 };
-
-  chart = new Ctor(canvas, {
-    type: 'line',
-    data: {
-      labels: series.labels,
-      datasets: [
-        {
-          label: 'Rencana', data: series.plan, borderColor: th.plan, borderWidth: 2, borderDash: [6, 4],
-          pointRadius: 0, pointHoverRadius: 0, pointHitRadius: 10, tension: 0, fill: false,
-        },
-        {
-          label: 'Aktual', data: series.actual, borderColor: th.actual, backgroundColor: th.actualFill,
-          borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, pointBackgroundColor: th.actual,
-          pointBorderColor: th.point, tension: 0, fill: false, spanGaps: false,
-        },
-      ],
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: reduced ? false : { duration: 300 },
-      interaction: { mode: 'index', intersect: false },
-      plugins: {
-        legend: {
-          position: 'top', align: 'end',
-          labels: { color: th.tick, boxWidth: 14, boxHeight: 2, font: { ...tickFont, weight: 'bold' }, padding: 12 },
-        },
-        tooltip: {
-          backgroundColor: th.tipBg, borderColor: th.tipRim, borderWidth: 1, cornerRadius: 10, padding: 10,
-          titleColor: th.tipInk, bodyColor: th.tipInk, usePointStyle: true, boxPadding: 4,
-          titleFont: { ...tipFont, weight: 'bold' }, bodyFont: tipFont,
-          callbacks: {
-            title: (items) => (items && items.length ? fmtDateKey(series.labels[items[0].dataIndex], true) : ''),
-            label: (item) => `${item.dataset.label}: ${item.parsed.y == null ? '—' : `${numFull.format(Math.round(item.parsed.y))} XP`}`,
-          },
-        },
-      },
-      scales: {
-        x: {
-          grid: { color: th.line, drawTicks: false },
-          border: { color: th.line },
-          ticks: {
-            color: th.tick, maxTicksLimit: 8, maxRotation: 0, autoSkip: true, font: tickFont,
-            callback: function (value) { return fmtDateKey(this.getLabelForValue(value), false); },
-          },
-        },
-        y: {
-          beginAtZero: true,
-          grid: { color: th.line, drawTicks: false },
-          border: { color: th.line },
-          ticks: { color: th.tick, maxTicksLimit: 6, font: tickFont, callback: (v) => compact(v) },
-        },
-      },
-    },
-  });
-  return true;
-}
 
 // ---------- Sumber XP: daily donation-XP log ----------
 

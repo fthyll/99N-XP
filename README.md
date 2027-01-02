@@ -10,7 +10,7 @@ Live: **https://vey99n-xp.m-fatihyumna20.workers.dev/** (Cloudflare Worker — d
 
 | Tab | Isi |
 |---|---|
-| Ikhtisar | Hero level + progress ke level berikutnya, stat tiles (sisa XP, kuota harian, rata-rata/hari, delta vs rencana, proyeksi level saat deadline, ETA), panel "Hari ini" (input XP cepat), Snapshot Live (API), Grafik Pace (rencana vs aktual, Chart.js) |
+| Ikhtisar | Hero level + progress ke level berikutnya, stat tiles (sisa XP, kuota harian, rata-rata/hari, delta vs rencana, proyeksi level saat deadline, ETA), panel "Hari ini" (input XP cepat), Snapshot Live (API), Sejarah 14 Hari |
 | Log XP | Tambah/edit/hapus XP per tanggal, undo, export/import JSON |
 | Target Level | Target per tanggal, kalender level bulanan dengan status per hari (Tercapai/Rencana/Tertinggal/Luar periode) + kartu detail saat tanggal diklik, level per hari mengikuti pace |
 | Sumber XP | Kalkulator donasi (troop 1 XP/housing, spell 5 XP/housing, siege 30/mesin), persentase kuota harian, panel "Sisa XP di Game (estimasi)" dari `js/xp-rates.js`, rujukan sumber XP |
@@ -83,7 +83,7 @@ index.html                 shell (topbar, tabs, 5 sections)
 css/style.css              99N style + XP tracker components
 js/xp.js                   formulas, pace, projection, state reducer (pure)
 js/app.js / store.js       UI + localStorage state
-js/charts.js               Chart.js pace chart
+js/charts.js               Chart.js helpers (donation bar chart, date formatting)
 js/theme.js toast.js freshness.js   helpers from 99N
 worker/                     Cloudflare Worker: assets + /api/player (302) + /api/xp-state + /api/xp-state/history (D1)
 data/player.json player_history.json

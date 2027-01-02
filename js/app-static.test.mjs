@@ -164,7 +164,7 @@ test('cloud refresh checks focus, visible polling, and cross-tab storage updates
 test('settings/overview/log/todo/sources hooks are present in markup', () => {
   for (const id of [
     'heroLevel', 'heroBar', 'heroBarFill', 'heroLegendL', 'heroLegendR', 'heroMeta', 'statsGrid',
-    'liveChip', 'liveFetched', 'liveStats', 'liveFail', 'liveRetry', 'paceChart', 'paceTable',
+    'liveChip', 'liveFetched', 'liveStats', 'liveFail', 'liveRetry',
     'historyChip', 'historyHost', 'historyEmpty', 'historyEmptyTitle',
     'logForm', 'logHost', 'logEmpty', 'undoBtn', 'importFile',
     'todoCount', 'calCells', 'targetDate', 'targetDateOut', 'targetStats', 'targetRangeTitle', 'targetRangeSub',

@@ -13,7 +13,7 @@ import {
   API_BASE, CLOUD_STATE_URL, CLOUD_PLAYER_URL,
   readCloudToken, writeCloudToken, fetchCloudPlayer, pullCloudState, pushCloudState, pushCloudStateOnUnload,
 } from './store.js';
-import { buildSeries, drawPaceChart, destroyPaceChart, drawDonationChart, destroyDonationChart, fmtDateKey, fmtDateWIB } from './charts.js';
+import { drawDonationChart, destroyDonationChart, fmtDateKey, fmtDateWIB } from './charts.js';
 import { XP_RATES } from './xp-rates.js';
 
 const VIEWS = ['overview', 'log', 'todo', 'sources'];
@@ -762,67 +762,6 @@ function renderLive() {
   setText('donationRuleText', 'Auto-konversi jumlah donasi dimatikan. Gunakan kalkulator donasi di bawah untuk mencatat XP resmi berdasarkan troop, spell, dan siege.');
 }
 
-// ---------- Pace chart ----------
-
-function renderPaceTable(host, series) {
-  if (!host) return;
-  clear(host);
-  const rows = [];
-  for (let i = 0; i < series.labels.length; i += 7) rows.push(i);
-  const last = series.labels.length - 1;
-  if (rows[rows.length - 1] !== last) rows.push(last);
-  const table = el('table', {},
-    el('caption', { text: 'Titik sampel mingguan grafik pace: rencana versus aktual (XP kumulatif)' }),
-    el('thead', {}, el('tr', {},
-      el('th', { scope: 'col', text: 'Tanggal' }),
-      el('th', { scope: 'col', text: 'Rencana (XP)' }),
-      el('th', { scope: 'col', text: 'Aktual (XP)' }))));
-  const tbody = el('tbody');
-  for (const i of rows) {
-    const act = series.actual[i];
-    tbody.append(el('tr', {},
-      el('td', { text: dateFmt(series.labels[i]) }),
-      el('td', { text: nf(series.plan[i]) }),
-      el('td', { text: act == null ? '—' : nf(act) })));
-  }
-  table.append(tbody);
-  host.append(table);
-}
-
-function renderChart(today) {
-  const box = byId('paceChartBox');
-  const empty = byId('paceEmpty');
-  const tableHost = byId('paceTable');
-  const series = buildSeries(state, today);
-  if (!series) {
-    destroyPaceChart();
-    show(box, false);
-    show(empty, true);
-    setText('paceNote', 'Periksa tanggal mulai dan deadline di Pengaturan.');
-    clear(tableHost);
-    return;
-  }
-  let actualTotal = 0;
-  for (const v of series.actual) if (v != null) actualTotal = v;
-  setText('paceNote', `Rencana linear ${nf(series.planTotal)} XP · ${dateFmt(state.start.since)} → ${dateFmt(state.deadline)} · aktual ${nf(actualTotal)} XP`);
-  renderPaceTable(tableHost, series);
-  if (typeof globalThis.Chart !== 'function') {
-    destroyPaceChart();
-    show(box, false);
-    show(empty, true);
-    clear(empty);
-    if (empty) {
-      empty.append(
-        el('strong', { text: 'Grafik tidak tersedia' }),
-        el('p', { text: 'Library Chart.js tidak dimuat — angka lengkapnya tetap dirender di tabel untuk pembaca layar.' }));
-    }
-    return;
-  }
-  show(box, true);
-  show(empty, false);
-  drawPaceChart(byId('paceChart'), series);
-}
-
 // ---------- Log XP ----------
 
 const logDates = () => Object.keys(state.log || {}).filter((k) => DATE_RE.test(k)).sort().reverse();
@@ -1501,7 +1440,6 @@ function render() {
   renderSourceSplit(info);
   renderLive();
   renderHistory();
-  renderChart(today);
   renderLog();
   renderCalendar();
   renderTargetDate();
@@ -1545,14 +1483,12 @@ function bindStaticEvents() {
     html.dataset.theme = next;
     document.getElementById('themeColor')?.setAttribute('content', next === 'day' ? '#DED4BE' : '#1F1811');
     saveTheme(next);
-    renderChart(todayLocal());
   });
   window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
     const next = osTheme(readTheme(), e.matches);
     if (!next || document.documentElement.dataset.theme === next) return;
     document.documentElement.dataset.theme = next;
     document.getElementById('themeColor')?.setAttribute('content', next === 'day' ? '#DED4BE' : '#1F1811');
-    renderChart(todayLocal());
     renderDonationLog();
   });
 

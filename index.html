@@ -55,7 +55,7 @@
     };
     </script>
 
-    <!-- Chart.js UMD (window.Chart) for the pace chart; local asset, before the module. -->
+    <!-- Chart.js UMD (window.Chart) for charts; local asset, before the module. -->
     <script src="assets/vendor/chart.umd.min.js"></script>
 
     <!-- Custom styles LAST -->
@@ -161,21 +161,6 @@
               <p id="donationRuleText" class="xp-form-hint">Auto-konversi jumlah donasi dimatikan. Gunakan kalkulator donasi untuk XP resmi berdasarkan housing space.</p>
               <p class="xp-form-hint">Progres XP di tracker ini diisi manual: API Clash of Clans hanya memberi level, bukan XP per level. Snapshot dipakai untuk level live dan statistik pemain.</p>
             </div>
-          </div>
-
-          <div class="panel p-3 md:p-6">
-            <div class="panel-head">
-              <h2>Grafik Pace</h2>
-              <span id="paceNote" class="xp-form-hint"></span>
-            </div>
-            <div id="paceChartBox" class="bg-inset" style="position:relative;height:280px;padding:8px">
-              <canvas id="paceChart" role="img" aria-label="Grafik garis kumulatif XP: rencana linear versus aktual, dari tanggal mulai hingga deadline"></canvas>
-            </div>
-            <div id="paceEmpty" class="empty-state" style="display:none">
-              <strong>Grafik belum bisa digambar</strong>
-              <p>Periksa tanggal mulai dan deadline di bagian Pengaturan (bawah Ikhtisar).</p>
-            </div>
-            <div id="paceTable" class="sr-only"></div>
           </div>
 
           <div class="panel p-3 md:p-6">
