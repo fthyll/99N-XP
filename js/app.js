@@ -929,11 +929,9 @@ function renderCalPop(key, info, { focusClose = true } = {}) {
   body.append(
     row('Level rencana', info.planLevel == null ? '—' : `Level ${info.planLevel}`),
     row('XP tercatat', logged > 0 ? `${nf(logged)} XP${don ? ` (donasi ${nf(don)})` : ''}` : 'tidak ada log'),
-    row('XP per level', info.atTarget
-      ? 'Target tercapai — cut off'
-      : info.needNext
-        ? `${nf(info.needNext)} XP ke level ${(info.planLevel || 0) + 1}`
-        : 'Level maksimum'),
+    row('XP per level', info.needNext
+      ? `${nf(info.needNext)} XP ke level ${(info.planLevel || 0) + 1}`
+      : 'Level maksimum'),
     row('Kumulatif rencana', `${nf(info.planCum)} XP`),
     row('Kuota harian', `${nf(Math.ceil(info.perDay))} XP/hari`),
     el('div', { class: 'status' }, el('span', { class: `xp-chip ${tone}`.trim(), text: label })));
@@ -1007,6 +1005,22 @@ function renderCalendar() {
   const perDay = Math.max(0, Math.ceil(remaining / dayCount));
   const levelSpan = Math.max(0, state.target - state.level);
   const levelPerDay = levelSpan / dayCount;
+  // Perkiraan selesai: hari pertama (dari hari ini) ketika proyeksi XP harian
+  // mencapai total XP target. Kalau XP/hari = 0, tidak ada perkiraan.
+  let finishDayIndex = null;
+  if (perDay > 0) {
+    for (let i = 0; i < dayCount; i += 1) {
+      if (levelAtTotalXP(currentTotal + perDay * (i + 1)).level >= state.target) {
+        finishDayIndex = i;
+        break;
+      }
+    }
+  }
+  const finishKey = finishDayIndex === null ? null
+    : new Date((todayN + finishDayIndex) * 86400000).toISOString().slice(0, 10);
+  const finishLabel = finishKey
+    ? `${dateFmt(finishKey)}${finishDayIndex > 0 ? ` (${finishDayIndex + 1} hari)` : ' (hari ini)'}`
+    : 'Belum dapat diperkirakan';
   const num2 = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
   const shortDate = new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'short', timeZone: 'UTC' });
   const cellDateLabel = (dayN) => shortDate.format(new Date(dayN * 86400000)).replace('.', '');
@@ -1029,6 +1043,7 @@ function renderCalendar() {
       ['XP rata-rata / hari', nf(perDay)],
       ['Level / hari', num2.format(levelPerDay)],
       [`XP / level (${state.level}–${Math.max(state.level, state.target - 1)})`, `${nf(xpNext(state.level))} – ${nf(xpNext(Math.max(state.level, state.target - 1)))}`],
+      ['Perkiraan selesai', finishLabel],
     ];
     for (const [label, value] of stats) {
       statsHost.append(el('div', { class: 'target-stat' },
@@ -1048,25 +1063,28 @@ function renderCalendar() {
     const isMile = !isLast && (i + 1) % 5 === 0;
     const projected = levelAtTotalXP(currentTotal + perDay * (i + 1));
     const reachedTarget = projected.level >= state.target;
-    const planned = Math.min(state.target, projected.level);
-    const needNext = !reachedTarget && planned < 500 ? xpNext(planned) : 0;
+    const isFinish = i === finishDayIndex;
+    // Jangan berhenti di target: proyeksi tetap berlanjut setelah Level target
+    // tercapai (dibatasi level maksimum 500) supaya perkiraan selesai terlihat.
+    const planned = projected.level;
+    const needNext = planned < 500 ? xpNext(planned) : 0;
     const planCum = perDay * (i + 1);
     const status = reachedTarget ? 'done' : 'plan';
     const [, statusLabel] = DAY_STATUS_CHIP[status] || DAY_STATUS_CHIP.plan;
     const logged = Math.max(0, Math.floor(Number(state.log?.[key]) || 0));
 
     const cell = el('div', {
-      class: `cal-cell target-cell${i === 0 ? ' is-today' : ''}${reachedTarget ? ' done cut' : ''}${isMile && !reachedTarget ? ' mile' : ''}`,
+      class: `cal-cell target-cell${i === 0 ? ' is-today' : ''}${reachedTarget ? ' done' : ''}${isFinish ? ' finish' : ''}${isMile && !isFinish ? ' mile' : ''}`,
       dataset: { day: key },
     });
     cell.append(
       el('div', { class: 'dn', text: cellDateLabel(dayN) }),
       el('div', { class: 'lv' }, el('small', { text: 'Lv' }), String(planned)),
-      reachedTarget
-        ? el('div', { class: 'xp cut-label', text: 'CUT' })
+      isFinish
+        ? el('div', { class: 'xp finish-label', text: '≈ selesai' })
         : el('div', { class: 'xp', text: `+${nf(perDay)} XP` }),
     );
-    cell.title = `${dateFmt(key)}: ${statusLabel} · Level ${planned}${reachedTarget ? ' (batas target)' : ` · +${nf(perDay)} XP/hari`}`
+    cell.title = `${dateFmt(key)}: ${statusLabel} · Level ${planned}${isFinish ? ' · perkiraan selesai' : reachedTarget ? ' (melewati target)' : ` · +${nf(perDay)} XP/hari`}`
       + (logged > 0 ? ` · log ${nf(logged)} XP` : '');
 
     const dayInfo = { status, planLevel: planned, projectedXp: projected.xp, needNext, planCum, perDay, atTarget: reachedTarget };
@@ -1108,7 +1126,7 @@ function renderTargetDate() {
   const planXP = calendarInfo?.planCum ?? info.planXP;
   const perDay = calendarInfo?.perDay ?? info.perDay;
   const dateLabel = dateFmt(info.date);
-  out.textContent = `Per ${dateLabel}: target Level ${level}${level < state.target ? ` (+${nf(xpIntoLevel)} XP menuju ${level + 1})` : ' · target/cut tercapai'}`
+  out.textContent = `Per ${dateLabel}: target Level ${level}${level < state.target ? ` (+${nf(xpIntoLevel)} XP menuju ${level + 1})` : ' · target tercapai'}`
     + ` · rencana ${nf(Math.round(planXP))} XP kumulatif`
     + ` · ${info.daysLeft} hari tersisa → ${nf(perDay)} XP/hari (dari level ${state.level})`;
 }
